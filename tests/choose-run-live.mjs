@@ -8,7 +8,7 @@ import { basename, join, relative, resolve } from 'node:path'
 import { chromium } from 'playwright'
 import { preview } from 'vite'
 import { browserOptions, buildId } from './browser-options.mjs'
-import { digest, hosted, privateBrowser, protect, publicTarget } from './private-origin.mjs'
+import { digest, hosted, privateBrowser, protect, publicTarget, spaceDelivery } from './private-origin.mjs'
 import { MODEL } from '../src/generation/protocol.ts'
 import { ASSIST_MODELS, cachedFiles, cacheName } from '../src/assist/protocol.ts'
 import { beta8Build, betaOrigin, inviteOrigin } from './media-evidence.mjs'
@@ -39,7 +39,7 @@ const caption = task === 'caption'
 const cpu = depth || caption
 const dropPart = process.argv.includes('--drop-runtime-part')
 const runtimeTest = (publicTarget || hosted === 'https://modiff.sourav-das.in') && cpu
-assert(!dropPart || runtimeTest, 'Runtime fault injection is only for protected Transformers.js tests')
+assert(!dropPart || (runtimeTest && !cached), 'Runtime fault injection requires a fresh hosted CPU profile')
 const interrupt = process.argv.includes('--interrupt')
 assert(!interrupt || (cpu && !cached))
 const blocked = task === 'blocked'
@@ -152,11 +152,12 @@ try {
   if (runtimeTest) {
     const runtime = { requests: [], dropped: false, completeFile: 0 }
     report.runtime = runtime
+    report.runtimeManifests = 0
     await ctx.route((url) => url.origin === hosted && /^\/assets\/[^/]+\.wasm(?:\.part\/.*)?$/.test(url.pathname), async (route) => {
       const path = new URL(route.request().url()).pathname
       if (!consent) errors.push('Runtime requested before consent')
       if (path.endsWith('.wasm.part/manifest.json')) {
-        report.runtimeManifests = (report.runtimeManifests || 0) + 1
+        report.runtimeManifests++
         return route.fallback()
       }
       const index = /\.wasm\.part\/(\d+)$/.exec(path)?.[1]
@@ -171,7 +172,7 @@ try {
   }
   const external = (req) => {
     const url = new URL(req.url())
-    return url.origin !== base && !['blob:', 'data:'].includes(url.protocol)
+    return url.origin !== base && !['blob:', 'data:'].includes(url.protocol) && !spaceDelivery(req)
   }
   await ctx.route('**/*', (route) => {
     const req = route.request()
@@ -275,6 +276,7 @@ try {
   }))
   if (cached || resume) {
     assert(before.caches.includes(cpu ? cacheName(task) : 'bonsai-image-v1'))
+    if (runtimeTest && cached) assert(before.caches.includes('modiff-runtime-v1'))
     if (caption && !resume) await checkCaptionCache()
     if (!cpu) assert(before.databases.includes('bonsai-image-v1'))
   } else assert.deepEqual(before, { caches: [], databases: [] })
@@ -546,10 +548,13 @@ try {
   await Promise.all(measurements)
   await finish?.()
   if (runtimeTest && !interrupt) {
-    if (publicTarget) assert.equal(report.runtimeManifests, 1)
-    const expected = Array.from({ length: 15 }, (_, i) => i)
+    assert.equal(report.runtimeManifests, cached ? 0 : 1)
+    const expected = Array.from({ length: cached ? 0 : 15 }, (_, i) => i)
     if (dropPart) expected.splice(5, 0, 5)
-    assert.deepEqual(report.runtime, { requests: expected, dropped: dropPart, completeFile: 0 })
+    // Concurrent transfers can finish and retry out of order. Require the
+    // exact multiset while retaining observed order in the original receipt.
+    const requests = report.runtime.requests.toSorted((a, b) => a - b)
+    assert.deepEqual({ ...report.runtime, requests }, { requests: expected, dropped: dropPart, completeFile: 0 })
   }
   assert.deepEqual(errors, [])
   assert.equal(report.unmeasured, 0)

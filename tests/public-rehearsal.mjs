@@ -31,8 +31,8 @@ async function run(test, ...args) {
 }
 async function twice(target, task) {
   const args = [target, '--live', '--task=' + task]
-  const ok = await run('choose-run-live', ...args, ...(task === 'depth' ? ['--drop-runtime-part'] : []))
-  if (ok) await run('choose-run-live', ...args, '--cached', ...(task === 'caption' ? ['--drop-runtime-part'] : []))
+  const ok = await run('choose-run-live', ...args, ...(task === 'generate' ? [] : ['--drop-runtime-part']))
+  if (ok) await run('choose-run-live', ...args, '--cached')
 }
 async function gpu() {
   const available = await run('device-check', netlify, ...(linux ? [] : ['--compute']))

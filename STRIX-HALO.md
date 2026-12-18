@@ -18,6 +18,24 @@ Use Studio and the seven CPU tools. Keep browser defaults. **Do not repeat the e
 
 MoDiff checks the adapter in the page, the probe worker and both GPU model workers. It pauses Linux Chromium 149 with AMD RDNA 3, plus desktop Linux Chromium 159 with a compatibility-only adapter reporting AMD or no vendor. This second check is defensive. In normal Chrome the adapter request already returns null. The guards use the limited information browsers expose and cannot distinguish every GPU. A normal core adapter missing only shader-f16 remains eligible for FP32. Test the affected responses with `node tests/gpu-browser.mjs` on the packaged website without running an actual model.
 
+## Check the browser before downloading models
+
+Run `node tests/gpu-adapters.mjs` for a passive check in a fresh sandboxed Chrome profile. On a development machine with a desktop session, `node tests/gpu-adapters.mjs --headed` also checks windowed Chrome. Each command uses a blank loopback page and a dedicated worker. It requests the normal WebGPU feature level with three power preferences. It never creates a GPU device or starts a model. Compare the page and worker separately.
+
+| Result | Meaning for MoDiff |
+| --- | --- |
+| `webgpu: false` | The browser does not expose the WebGPU API in this context. |
+| `null` | The API exists, but the browser returned no adapter for that preference. |
+| `request failed` | The request threw or was rejected. Inspect the browser before retrying. |
+| `fallback: true` | The browser offered a fallback adapter. MoDiff requires hardware. |
+| `fallback: false` | An adapter is visible. Check the reset guards and compute separately. |
+
+On the Evo X2, stock headless Chrome 159.0.8154.107 returned `null` for all six requests. Changing the power hint alone cannot enable generation. Both pinned Diffusers.js and Kernels use `high-performance`. The [159.0.8154.112 interop rule](https://github.com/chromium/chromium/blob/159.0.8154.112/gpu/config/software_rendering_list.json#L1445-L1474) still lists only qualifying Intel and NVIDIA devices as exceptions. [Firefox 161 release preferences](https://github.com/mozilla-firefox/firefox/blob/FIREFOX_161_0_RELEASE/modules/libpref/init/StaticPrefList.yaml#L5815-L5829) leave the API off by default on Linux. These browser checks do not establish a ROCm fault.
+
+The [official Firefox Nightly 164.0a1 build 20261218095847](https://archive.mozilla.org/pub/firefox/nightly/2026/12/2026-12-18-09-58-47-mozilla-central/) was checked separately after verifying Mozilla's SHA-512 checksum and detached signature. In a fresh headless profile, a blank secure loopback page and its dedicated worker both exposed `navigator.gpu`. A single default `requestAdapter()` call in each returned `null`. Firefox logged a user namespace permission denial and a software compositor warning during startup. The cause of the missing adapter remains unclear. This check used no graphics or security overrides, requested no device and ran no compute. Windowed Nightly remains untested.
+
+Use **Models → Check device** again after a supported browser or driver update. In Studio, **Depth estimation** and **Image to text** use CPU inference. For other workflows, use **Export draft → Download workflow** to continue in desktop MoDiff. Source media and desktop model selection need to be restored separately.
+
 ## Maintenance and recovery
 
 1. Confirm a current maintenance window and pause work on the machine. Ask active owners to save their state. Check queues, logged-in sessions and inhibitors. Check SSH startup before rebooting a remote host. Keep authentication in the operator’s own terminal.

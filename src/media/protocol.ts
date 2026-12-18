@@ -47,6 +47,8 @@ export type MediaInput = {
   frames?: number
   steps?: number
   guidance?: number
+  /** Per-run approximation, never a field from the saved workflow. */
+  fastPreview?: boolean
   negativePrompt?: string
   lyrics?: string
   duration?: number
@@ -70,6 +72,8 @@ export function mediaModel(key: MediaKey) {
 /** Reject changes to fixed browser settings instead of silently ignoring them. */
 export function validateMedia(input: MediaInput) {
   const key = mediaKey(input?.task)
+  if (input.fastPreview !== undefined && (key !== 'wan' || typeof input.fastPreview !== 'boolean'))
+    throw Error('Fast preview is available only for video.')
   if (typeof input.prompt !== 'string' || !input.prompt.trim() || input.prompt.length > 4096)
     throw Error('Enter a prompt of up to 4,096 characters.')
   if (!Number.isInteger(input.seed) || input.seed < 0 || input.seed > 0xffffffff) throw Error('Check the seed.')

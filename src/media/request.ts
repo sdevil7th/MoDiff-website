@@ -2,6 +2,7 @@ import { hubAccess } from '../hub-access.ts'
 import { DownloadError, fetchDownload } from '../generation/download.ts'
 import { mediaResources, type MediaKey } from './protocol.ts'
 import { localRange, retainDirectRange, type WeightReads } from './cache.ts'
+import { decoderDownload } from './decoder-download.ts'
 
 // The standard preview.1 pipelines use global fetch, scoped here to a
 // disposable module worker. Optional index discovery is resolved from this
@@ -11,8 +12,9 @@ export function mediaFetch(
   lifetime: AbortSignal,
   network: typeof fetch,
   reads?: WeightReads,
-): typeof fetch {
+) {
   const access = hubAccess()
+  const decoder = decoderDownload(key, reads, lifetime)
   const { configs, weights } = mediaResources(key)
   const approved = new Set([...configs, ...weights])
   const signed = new Map<string, string>()
@@ -24,7 +26,7 @@ export function mediaFetch(
     entries.push({ rfilename: path.join('/') })
     manifests.set(api, entries)
   }
-  return async (input, init = {}) => {
+  async function request(input: RequestInfo | URL, init: RequestInit = {}, ahead = false): Promise<Response> {
     lifetime.throwIfAborted()
     const req = input instanceof Request ? input : undefined
     const url = new URL(input instanceof Request ? input.url : input)
@@ -52,7 +54,14 @@ export function mediaFetch(
         end = Number(match[2]) + 1
       if (!Number.isSafeInteger(start) || !Number.isSafeInteger(end) || end <= start)
         throw Error('Invalid weight range.')
-      if (start || (source.endsWith('.gguf') && end > 1)) reads?.get(source)?.push([start, end])
+      if (!ahead) {
+        if (start || (source.endsWith('.gguf') && end > 1)) reads?.get(source)?.push([start, end])
+        const pending = start && decoder?.take(source, header, signal)
+        if (pending) {
+          const response = await pending
+          if (response) return response
+        }
+      }
       part = {
         start,
         end,
@@ -97,4 +106,8 @@ export function mediaFetch(
     if (missing && response.status === 206) await retainDirectRange(source, missing, response, signal)
     return response
   }
+  const fetchModel: typeof fetch = (input, init) => request(input, init)
+  return Object.assign(fetchModel, {
+    preloadDecoder: () => decoder?.preload((input, init) => request(input, init, true)),
+  })
 }

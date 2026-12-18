@@ -11,25 +11,28 @@ const base = 'http://127.0.0.1:' + port
 
 // Inject the observed response into both the page and the real probe worker.
 // No experimental browser flags, GPU devices, model workers or model downloads.
-async function linuxFallback(browser, compatibility) {
+async function linuxFallback(browser, mode) {
   const page = await browser.newPage({
-    userAgent: 'Mozilla/5.0 (X11; Linux x86_64) Chrome/159.0.0.0 Safari/537.36',
-    viewport: { width: compatibility ? 320 : 1440, height: 900 },
+    userAgent:
+      mode === 'missing'
+        ? 'Mozilla/5.0 (X11; Linux x86_64) Gecko/20100101 Firefox/161.0'
+        : 'Mozilla/5.0 (X11; Linux x86_64) Chrome/159.0.0.0 Safari/537.36',
+    viewport: { width: mode === 'stock' ? 1440 : 320, height: 900 },
   })
   page.setDefaultTimeout(10000)
   const errors = []
   page.on('pageerror', (error) => errors.push(error.message))
-  function adapter(compat) {
-    Object.defineProperty(navigator, 'gpu', {
-      value: {
-        async requestAdapter() {
-          if (!compat) return null
-          return { info: { vendor: '', architecture: '', isFallbackAdapter: false }, features: new Set() }
-        },
+  function adapter(status) {
+    const gpu = {
+      async requestAdapter() {
+        if (status === 'stock') return null
+        if (status === 'software') return { info: { isFallbackAdapter: true } }
+        return { info: { vendor: '', architecture: '', isFallbackAdapter: false }, features: new Set() }
       },
-    })
+    }
+    Object.defineProperty(navigator, 'gpu', { value: status === 'missing' ? undefined : gpu })
   }
-  await page.addInitScript(adapter, compatibility)
+  await page.addInitScript(adapter, mode)
   await page.route('**/*', async (route) => {
     const url = new URL(route.request().url())
     if (['data:', 'blob:'].includes(url.protocol)) return route.continue()
@@ -39,11 +42,16 @@ async function linuxFallback(browser, compatibility) {
     }
     if (!url.pathname.includes('/probe.worker-')) return route.continue()
     const response = await route.fetch()
-    const body = '(' + adapter.toString() + ')(' + compatibility + ');\n' + (await response.text())
+    const body = '(' + adapter.toString() + ')(' + JSON.stringify(mode) + ');\n' + (await response.text())
     return route.fulfill({ response, body })
   })
   const button = (name) => page.getByRole('button', { name, exact: true })
-  const reason = compatibility ? /GPU reset.*compatibility mode/ : /No hardware WebGPU adapter.*default graphics/
+  const reason = {
+    stock: /No hardware WebGPU adapter.*default graphics/,
+    compat: /GPU reset.*compatibility mode/,
+    missing: /Linux browser.*WebGPU.*CPU tools.*export/,
+    software: /fallback WebGPU adapter.*CPU tools.*export/,
+  }[mode]
   await page.goto(base + '/playground/')
   const note = page.locator('.generator .note')
   await note.filter({ hasText: reason }).waitFor()
@@ -53,7 +61,7 @@ async function linuxFallback(browser, compatibility) {
   assert.match(worker.url(), /probe\.worker-/)
   await note.filter({ hasText: reason }).waitFor()
   assert(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth))
-  await note.screenshot({ path: 'output/playwright/guard-' + (compatibility ? 'compat' : 'stock') + '.png' })
+  await note.screenshot({ path: 'output/playwright/guard-' + mode + '.png' })
   await page.getByRole('link', { name: 'Browse CPU tools' }).click()
   await page.locator('.local-checks').filter({ hasText: reason }).waitFor()
   assert.equal(await page.getByText('CPU', { exact: true }).count(), 7)
@@ -80,8 +88,7 @@ const app = await preview({ preview: { port, host: '127.0.0.1', strictPort: true
 let browser
 try {
   browser = await chromium.launch(browserOptions())
-  await linuxFallback(browser, false)
-  await linuxFallback(browser, true)
+  for (const mode of ['stock', 'compat', 'missing', 'software']) await linuxFallback(browser, mode)
   console.log(
     'Linux adapter simulations passed for CPU tools, draft retention and blocked generation and upscaling.',
   )

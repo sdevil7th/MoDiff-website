@@ -140,11 +140,13 @@ export function MediaResult({
   file,
   job,
   detached,
+  fastPreview,
   close,
 }: {
   file: Blob
   job: MediaJob
   detached: boolean
+  fastPreview: boolean
   close: () => void
 }) {
   const [src, setSrc] = useState('')
@@ -173,10 +175,11 @@ export function MediaResult({
           <img data-testid="media-result" alt="Edited image" style={style} src={src} />
         ))}
       <p>
+        {fastPreview && <b>Fast video preview · </b>}
         {detached ? 'Draft changed. Download before closing.' : 'Ready in Preview. Download before reloading.'}
       </p>
       <div className="row controls">
-        <button className="outline" onClick={() => downloadFile(file, 'modiff-result.' + ext)}>
+        <button className="outline" onClick={() => downloadFile(file, (fastPreview ? 'modiff-preview.' : 'modiff-result.') + ext)}>
           Download {ext.toUpperCase()}
         </button>
         <button className="gold" onClick={close}>

@@ -1,5 +1,6 @@
 // Use the built Studio. Explicit --live opts into a potentially multi-GB model.
 // node tests/media-live.mjs --live --task=wan [--cached [--new-draft] | --resume | --blocked]
+// Add --fast-preview to a saved Wan --cached run after measuring its normal restart.
 // On the invite dev server run --dev=invite --live --task=wan --interrupt,
 // then replace --interrupt with --resume in a new process. Repeat for ace.
 // qwen/multi require --research-evaluation. --reuse-qwen runs multi on qwen's test profile.
@@ -15,7 +16,7 @@ import { browserOptions, buildId } from './browser-options.mjs'
 import { dev, checkSocket } from './dev-server.mjs'
 import { gpuRecovery } from './media-recovery.mjs'
 import { formatStorage } from '../src/model-storage.ts'
-import { digest, hosted, privateBrowser, protect, publicTarget } from './private-origin.mjs'
+import { digest, hosted, privateBrowser, protect, publicTarget, spaceDelivery } from './private-origin.mjs'
 import {
   aceRepairBudget,
   beta7AceFailure,
@@ -38,8 +39,10 @@ const editing = modelKey === 'qwen'
 const model = MEDIA_MODELS[modelKey]
 const { configs, weights } = mediaResources(modelKey)
 const cached = args.includes('--cached')
+const fast = args.includes('--fast-preview')
 const shared = args.includes('--reuse-qwen')
 const fresh = args.includes('--new-draft')
+assert(!fast || (task === 'wan' && cached && !fresh), 'Fast preview requires a saved video restart')
 const resume = args.includes('--resume')
 const interrupt = args.includes('--interrupt')
 assert(!interrupt || (dev?.edition === 'invite' && !editing), 'Use --interrupt on invite dev Wan or ACE')
@@ -75,6 +78,7 @@ const allowed = [
   ...(publicTarget ? ['--public=' + publicTarget] : []),
   '--task=' + task,
   '--cached',
+  '--fast-preview',
   '--new-draft',
   '--blocked',
   '--resume',
@@ -107,7 +111,7 @@ const port = 4872 + Object.keys(mediaCases).indexOf(modelKey)
 const origin = dev?.origin || hosted || 'http://127.0.0.1:' + port
 const location = (key) => (dev?.dir || 'output') + '/media-' + key + (hosted ? '/private' : '')
 const root = location(task)
-const out = root + '/' + mode
+const out = root + '/' + (fast ? 'fast-cached' : mode)
 await mkdir(out, { recursive: true })
 const build = dev ? 'dev-' + dev.edition : buildId()
 const load = async (path) => JSON.parse(await readFile(path, 'utf8'))
@@ -273,7 +277,8 @@ const report = {
 const errors = report.errors
 let server, context, page, finish, audit
 const measurements = []
-const identifier = 'media-' + task + '-' + mode
+let confirmedAt
+const identifier = 'media-' + task + '-' + (fast ? 'fast-cached' : mode)
 const save = (name) => write(out + '/' + name + '.json', report)
 const snap = (name) => page.screenshot({ path: out + '/' + name + '.png', animations: 'disabled' })
 
@@ -294,7 +299,7 @@ async function monitor() {
   await context.route('**/*', (route) => {
     const req = route.request()
     const u = new URL(req.url())
-    if (!external(u)) return route.fallback()
+    if (!external(u) || spaceDelivery(req)) return route.fallback()
     const url = upstream(req)
     if (
       session.upgradedFrom &&
@@ -319,7 +324,7 @@ async function monitor() {
   })
   context.on('request', (req) => {
     const u = new URL(req.url())
-    if (!external(u)) return
+    if (!external(u) || spaceDelivery(req)) return
     report.external++
     if (!report.confirmed || !allowed(u)) errors.push('Unexpected external request')
   })
@@ -330,7 +335,7 @@ async function monitor() {
     if (known.has(source) || kernel.test(source)) redirected.set(response.url(), source)
   })
   context.on('requestfinished', (req) => {
-    if (!external(new URL(req.url()))) return
+    if (!external(new URL(req.url())) || spaceDelivery(req)) return
     if (req.method() === 'HEAD') report.heads++
     if (req.method() !== 'GET') return
     measurements.push(
@@ -349,6 +354,14 @@ async function monitor() {
         }
         report.weightGets++
         report.weightBytes += size
+        if ((task === 'wan' || task === 'ace') && url === weights.at(-1)) {
+          const range = req.headers().range
+          assert(/^bytes=\d+-\d+$/.test(range))
+          const start = req.timing().startTime
+          ;(report.decoderTransfers ??= []).push({
+            range, size, startMs: Math.round(start - confirmedAt), endMs: Date.now() - confirmedAt,
+          })
+        }
         if (repair) {
           assert.equal(response.status(), 206)
           report.ranges.push([weights.indexOf(url), req.headers().range, size])
@@ -642,6 +655,15 @@ async function exercise() {
     : review.getByRole('button', { name: /^(Run on device|Resume and run)$/ })
   await confirm.waitFor()
   const summary = await review.innerText()
+  const preview = review.getByRole('checkbox', { name: 'Fast video preview' })
+  if (task === 'wan') {
+    assert.equal(await preview.isChecked(), false)
+    if (fast || reviewOnly) {
+      await preview.check()
+      assert(await preview.isChecked())
+      if (fast) report.input.fastPreview = true
+    }
+  } else assert.equal(await preview.count(), 0)
   assert(summary.includes(model.name) && summary.includes(prompt) && summary.includes('Seed ' + seed))
   assert(summary.includes('Seed ' + seed + ' · ' + report.input.steps + ' steps'))
   if (task === 'ace') assert(summary.includes(lyrics) && summary.includes('5 s stereo music'))
@@ -678,6 +700,12 @@ async function exercise() {
   if (reviewOnly) {
     await button(review, 'Cancel').click()
     await review.waitFor({ state: 'hidden' })
+    if (task === 'wan') {
+      await run.click()
+      assert.equal(await preview.isChecked(), false)
+      await button(review, 'Cancel').click()
+      await review.waitFor({ state: 'hidden' })
+    }
     await saveAndRestore()
     assert.equal(report.external, 0)
     return
@@ -685,7 +713,27 @@ async function exercise() {
   const start = Date.now()
   await save('preflight')
   report.confirmed = true
+  if (task === 'wan') {
+    // Watch only the numbered, visible progress changes. Do not record prompts or signed URLs.
+    await review.evaluate((dialog) => {
+      const steps = []
+      const start = performance.now()
+      const observer = new MutationObserver(() => {
+        const label = dialog.querySelector('[role=status]')?.textContent
+        const match = label?.match(/^Step (\d+) of 30$/)
+        if (match && Number(match[1]) !== steps.at(-1)?.step)
+          steps.push({ step: Number(match[1]), ms: Math.round(performance.now() - start) })
+      })
+      observer.observe(dialog, { childList: true, subtree: true, characterData: true })
+      window.readVideoProgress = () => {
+        observer.disconnect()
+        return steps
+      }
+    })
+  }
+  confirmedAt = Date.now()
   await confirm.click()
+  if (task === 'wan') assert(await preview.isDisabled())
   const result = review.getByTestId('media-result')
   const failure = review.getByRole('alert')
   const heartbeat = setInterval(() => {
@@ -727,8 +775,13 @@ async function exercise() {
   }
   if (await failure.isVisible()) throw Error('Studio reported a media error. See failure screenshot.')
   report.elapsedMs = Date.now() - start
+  if (task === 'wan') {
+    report.videoProgress = await page.evaluate(() => window.readVideoProgress())
+    assert.equal((await review.innerText()).includes('Fast video preview'), fast)
+  }
   const label = 'Download ' + format.toUpperCase()
   const dialogFile = await download(button(review, label))
+  if (task === 'wan') assert.equal(dialogFile.suggestedFilename(), fast ? 'modiff-preview.mp4' : 'modiff-result.mp4')
   const dialogBytes = await readFile(await dialogFile.path())
   report.result = await inspectControl(result, dialogBytes)
   await snap('result')

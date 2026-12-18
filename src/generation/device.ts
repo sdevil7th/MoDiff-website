@@ -92,29 +92,54 @@ async function readback(device: GPUDevice, signal: AbortSignal) {
   }
 }
 
+function linuxUnavailable(detail: string): DeviceCheck {
+  return {
+    ok: false,
+    reason:
+      detail + ' Keep default graphics settings. Use CPU tools or export your Studio draft for desktop MoDiff.',
+  }
+}
+
 async function inspect(signal: AbortSignal, compute: boolean): Promise<DeviceCheck> {
   if (!globalThis.isSecureContext)
     return { ok: false, reason: 'Open this site over HTTPS or on localhost to use WebGPU.' }
-  if (!navigator.gpu || typeof Worker === 'undefined')
+  const desktopLinux = /\bLinux\b/.test(navigator.userAgent) && !/Android/.test(navigator.userAgent)
+  if (typeof Worker !== 'function')
     return {
       ok: false,
-      reason: 'This browser lacks WebGPU or worker support. Try a recent Chrome or Edge browser.',
+      reason: 'Browser workers are required for local tools. You can export your Studio draft for desktop MoDiff.',
     }
-  const adapter = await navigator.gpu.requestAdapter({ powerPreference: 'high-performance' })
+  if (!navigator.gpu)
+    return desktopLinux
+      ? linuxUnavailable('This Linux browser does not expose WebGPU.')
+      : { ok: false, reason: 'This browser lacks WebGPU support. Try a recent Chrome or Edge browser.' }
+
+  // Use the same adapter request as the pinned Diffusers.js and Kernels
+  // loaders. A different backend in the probe would be a false positive.
+  let adapter: GPUAdapter | null
+  try {
+    adapter = await navigator.gpu.requestAdapter({ powerPreference: 'high-performance' })
+  } catch (error) {
+    if (desktopLinux) return linuxUnavailable('The WebGPU adapter request failed in this Linux browser.')
+    throw error
+  }
   signal.throwIfAborted()
   const linuxChrome = /Linux.*Chrome\/(\d+)\./.exec(navigator.userAgent)?.[1]
-  const desktopLinux = linuxChrome && !/Android/.test(navigator.userAgent)
   if (
     !adapter ||
     adapter.info?.isFallbackAdapter ||
     (adapter as GPUAdapter & { isFallbackAdapter?: boolean }).isFallbackAdapter
   )
-    return {
-      ok: false,
-      reason: desktopLinux
-        ? 'No hardware WebGPU adapter is available in this Linux browser. Keep the default graphics settings. Studio and CPU tools are available.'
-        : 'No hardware WebGPU adapter was available. Check browser hardware acceleration and GPU drivers.',
-    }
+    return desktopLinux
+      ? linuxUnavailable(
+          adapter
+            ? 'This Linux browser returned a fallback WebGPU adapter.'
+            : 'No hardware WebGPU adapter is available in this Linux browser.',
+        )
+      : {
+          ok: false,
+          reason: 'No hardware WebGPU adapter was available. Check browser hardware acceleration and GPU drivers.',
+        }
   // The two Strix Halo resets exposed different adapter information. In the
   // Chrome 159 OpenGL ES experiment both identity fields were empty. A small
   // compute probe succeeded before the model reset the queue. See STRIX-HALO.md.

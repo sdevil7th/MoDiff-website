@@ -305,6 +305,10 @@ test('media input validation, cancellation, worker isolation and GPU failure', a
     { steps: 8 },
     { steps: 9 },
     { frames: 8 },
+    { fastPreview: 1 },
+    { fastPreview: 'true' },
+    { fastPreview: { threshold: 1 } },
+    { task: 'text_to_audio', fastPreview: true },
     { task: 'text_to_audio', duration: 0 },
     { task: 'edit_image', images: [] },
     { task: 'multi_image_reference_edit', images: [png] },
@@ -319,6 +323,7 @@ test('media input validation, cancellation, worker isolation and GPU failure', a
   ])
     validateMedia({ ...input, task, images })
   assert.equal(jobs.length, 0)
+  validateMedia({ ...input, fastPreview: true })
   validateMedia({ ...input, steps: 30, width: 512, height: 288, frames: 17 })
   const controller = new AbortController()
   const first = runMedia({ ...input, signal: controller.signal })
@@ -334,7 +339,8 @@ test('media input validation, cancellation, worker isolation and GPU failure', a
   const third = runMedia(input)
   jobs[2].onmessage({ data: { result: png } })
   await assert.rejects(third, /invalid/)
-  const final = runMedia(input)
+  const final = runMedia({ ...input, fastPreview: true })
+  assert.deepEqual(jobs[3].value, { ...input, fastPreview: true })
   const video = new Blob(['movie'], { type: 'video/mp4' })
   jobs[3].onmessage({ data: { result: video } })
   assert.equal(await final, video)

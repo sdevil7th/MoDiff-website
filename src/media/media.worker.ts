@@ -1,6 +1,7 @@
 import { HubAccessError } from '../hub-access.ts'
 import {
   AceStepPipeline,
+  FirstBlockCacheConfig,
   Generator,
   GGUFQuantizationConfig,
   Qwen3VLForConditionalGeneration,
@@ -128,7 +129,8 @@ async function run(input: MediaInput) {
   if (!INVITE && key === 'qwen') for (const file of input.images!) image.push(await png(file))
   stage = 'model preparation'
   const reads = await beginMediaCache(key).catch(() => new Map())
-  self.fetch = mediaFetch(key, signal, self.fetch.bind(self), reads)
+  const fetchModel = mediaFetch(key, signal, self.fetch.bind(self), reads)
+  self.fetch = fetchModel
   const pipeline = {
     wan: WanPipeline,
     ace: AceStepPipeline,
@@ -143,7 +145,10 @@ async function run(input: MediaInput) {
     generator: new Generator().manual_seed(input.seed),
     num_inference_steps: key === 'wan' ? videoPreset.steps : 8,
     signal,
-    progress_callback: rendering,
+    progress_callback: ((...args) => {
+      if (args[0] === 'denoise' && args[1] === 1) fetchModel.preloadDecoder()
+      rendering(...args)
+    }) satisfies PipelineProgressCallback,
   }
   let result: Blob
   if (key === 'wan') {
@@ -160,6 +165,9 @@ async function run(input: MediaInput) {
       text_encoder,
       dtype: adapter?.features.has('shader-f16') ? 'float16' : 'float32',
     })
+    // The pipeline keeps separate residuals for the two guidance passes.
+    // Approximation applies only to this worker and this explicitly approved run.
+    if (input.fastPreview) pipe.transformer.enable_cache(new FirstBlockCacheConfig({ threshold: 0.1 }))
     pipe.enable_model_cpu_offload()
     const { frames } = await pipe({
       ...options,

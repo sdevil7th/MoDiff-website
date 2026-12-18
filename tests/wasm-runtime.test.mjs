@@ -46,14 +46,16 @@ function setup(t, serve, manifest = () => Response.json(Array.from({length: coun
 }
 
 test('a dropped or truncated runtime fragment retries in place and only the pinned WASM reaches ORT', async (t) => {
-  const { calls, progress, run } = setup(t, (index, attempt) => {
-    if (attempt === 3) throw TypeError('disconnected')
-    if (attempt === 5) return reply(piece(index).subarray(0, size - 1), index + '/' + count)
-    if (attempt === 8) return reply(piece(index), index + '/' + count, { 'X-MoDiff-SHA256': 'f'.repeat(64) })
+  const faults = new Set([2, 3, 5])
+  const { calls, progress, run } = setup(t, (index) => {
+    if (!faults.delete(index)) return
+    if (index === 2) throw TypeError('disconnected')
+    if (index === 3) return reply(piece(index).subarray(0, size - 1), index + '/' + count)
+    if (index === 5) return reply(piece(index), index + '/' + count, { 'X-MoDiff-SHA256': 'f'.repeat(64) })
   })
   assert.deepEqual(Buffer.from(await run()), binary)
   assert.deepEqual(
-    calls.map(({ index }) => index),
+    calls.map(({ index }) => index).sort((a, b) => a - b),
     [0, 1, 2, 2, 3, 3, 4, 5, 5, ...Array.from({ length: count - 6 }, (_, i) => i + 6)],
   )
   assert.equal(progress.filter((p) => p.label.startsWith('Retrying')).length, 3)
@@ -108,11 +110,12 @@ test('invalid, inconsistent or oversized part metadata and access denials never 
   for (let i = 0; i < 7; i++) await assert.rejects(run(), /verification/)
   assert.deepEqual(
     calls.map((c) => c.index),
-    [0, 0, 0, 0, 0, 0, 0, 0, 0, 1],
+    [0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 2, 3, 4],
   )
 })
 
 test('valid piece hashes cannot authorize different, corrupt or oversized executable bytes', async (t) => {
+  const { writes } = cacheFixture(t)
   const replies = [
     Buffer.from('invalid gzip data'),
     gzipSync(Buffer.alloc(binary.length - 1)),
@@ -121,6 +124,7 @@ test('valid piece hashes cannot authorize different, corrupt or oversized execut
   ]
   const { run } = setup(t, () => reply(replies.shift(), '0/1'), () => Response.json([digest(replies[0])]))
   for (let i = 0; i < 4; i++) await assert.rejects(run(), /verification/)
+  assert.deepEqual(writes, [])
 })
 
 test('only approved origins with the packaged runtime path can request parts', async (t) => {
@@ -233,4 +237,115 @@ test('a Space redirect cannot bypass the piece hash or 256 KiB limit', async (t)
   globalThis.location.origin = space
   await assert.rejects(run(new URL(url.pathname, space)), /verification/)
   assert.deepEqual(calls.map(({ index }) => index), [0, 0])
+})
+
+test('runtime requests overlap in a bounded pool and progress counts verified pieces in completion order', async (t) => {
+  let active = 0, peak = 0
+  const finished = []
+  const { calls, progress, run } = setup(t, async (index) => {
+    peak = Math.max(peak, ++active)
+    await new Promise((resolve) => setTimeout(resolve, index === 1 ? 60 : 5))
+    finished.push(index)
+    active--
+    return reply(piece(index), index + '/' + count)
+  })
+  assert.deepEqual(Buffer.from(await run()), binary)
+  assert.equal(peak, 4)
+  assert(finished.indexOf(1) > finished.indexOf(2))
+  assert.deepEqual(calls.map((c) => c.index), Array.from({ length: count }, (_, i) => i))
+  assert.deepEqual(progress.flatMap((p) => p.fraction === undefined ? [] : [p.fraction]),
+    Array.from({ length: count }, (_, i) => (i + 1) / count))
+})
+
+function cacheFixture(t) {
+  const writes = [], deletes = []
+  const files = new Map()
+  const cache = {
+    async put(url, response) {
+      writes.push(url)
+      files.set(url, Buffer.from(await response.arrayBuffer()))
+    },
+    async match(url) {
+      if (files.has(url)) return new Response(files.get(url))
+    },
+    async delete(url) {
+      deletes.push(url)
+      return files.delete(url)
+    },
+  }
+  const prior = Object.getOwnPropertyDescriptor(globalThis, 'caches')
+  const storage = { open: async (name) => name === 'modiff-runtime-v1' ? cache : undefined }
+  Object.defineProperty(globalThis, 'caches', { configurable: true, value: storage })
+  t.after(() => {
+    if (prior) Object.defineProperty(globalThis, 'caches', prior)
+    else delete globalThis.caches
+  })
+  return { storage, cache, files, writes, deletes }
+}
+
+test('a fresh worker verifies and reuses the compressed runtime without manifest or piece requests', async (t) => {
+  const { files, writes } = cacheFixture(t)
+  let manifests = 0
+  const { run, calls } = setup(t, () => {}, () => {
+    manifests++
+    return Response.json(Array.from({ length: count }, (_, i) => digest(piece(i))))
+  })
+  assert.deepEqual(Buffer.from(await run()), binary)
+  assert.deepEqual(Buffer.from(await run()), binary)
+  assert.equal(manifests, 1)
+  assert.equal(calls.length, count)
+  assert.equal(writes.length, 1)
+  assert(compressed.equals(files.get(writes[0])))
+  assert.equal(new URL(writes[0]).origin, url.origin)
+  const other = new URL('/assets/ort-wasm-simd-threaded-different.wasm', url)
+  assert.deepEqual(Buffer.from(await run(other)), binary)
+  assert.equal(manifests, 2)
+  assert.equal(calls.length, count * 2)
+})
+
+test('cached runtime corruption, excess compressed bytes and decompression overflow require fresh verification', async (t) => {
+  const { files, writes, deletes } = cacheFixture(t)
+  const { run, calls } = setup(t, () => {})
+  await run()
+  const key = writes[0]
+  assert(key)
+  for (const corrupt of [
+    Buffer.from('bad gzip'), gzipSync(Buffer.alloc(binary.length)), gzipSync(Buffer.alloc(binary.length + 1)),
+    Buffer.alloc(32 * size + 1),
+  ]) {
+    files.set(key, corrupt)
+    assert.deepEqual(Buffer.from(await run()), binary)
+    assert(compressed.equals(files.get(key)))
+  }
+  assert.equal(calls.length, count * 5)
+  assert.deepEqual(deletes, Array(4).fill(key))
+})
+
+test('the verified runtime remains usable when storage is denied or full', async (t) => {
+  const { cache, storage } = cacheFixture(t)
+  const { run, calls } = setup(t, () => {})
+  cache.put = async () => { throw new Error('Quota') }
+  assert.deepEqual(Buffer.from(await run()), binary)
+  cache.match = async () => { throw new Error('Cache unavailable') }
+  assert.deepEqual(Buffer.from(await run()), binary)
+  storage.open = async () => { throw new Error('Storage disabled') }
+  assert.deepEqual(Buffer.from(await run()), binary)
+  assert.equal(calls.length, count * 3)
+})
+
+test('a permanent failure cancels pending siblings and leaves no partial executable cache entry', async (t) => {
+  const { writes } = cacheFixture(t)
+  const aborted = []
+  const { calls, run } = setup(t, (i, _, signal) => {
+    if (!i) return
+    if (i === 1) return new Response(null, { status: 403 })
+    return new Promise((_, reject) => signal.addEventListener('abort', () => {
+      aborted.push(i)
+      reject(signal.reason)
+    }, { once: true }))
+  })
+  await assert.rejects(run(), /could not load the browser runtime/)
+  assert.deepEqual(calls.map((r) => r.index), [0, 1, 2, 3, 4])
+  assert.deepEqual(aborted.sort(), [2, 3, 4])
+  assert.deepEqual(writes, [])
 })

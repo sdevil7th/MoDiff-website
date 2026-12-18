@@ -60,6 +60,26 @@ and any missing data still need a connection. The CPU tools use separate
 [development checks](../../DEVELOPMENT.md#interrupted-download-tests)
 for browser, network and model tests.
 
+## Media downloads and fast preview
+
+The video and music workers start at most two additional decoder range
+requests at a time during denoising on an empty model cache. Decoder
+boundaries were measured for the exact pinned preview.1 loader and snapshots.
+Recheck the observed byte spans on an upgrade. Disjoint tensors, probes
+and gaps stay with the library. Responses are consumed once, only by an
+identical range on the approved file. The temporary maximum is 293.2 MB
+for video and 168.9 MB for music. No draft stores a URL or an access token.
+Only ordinary pipeline reads contribute to the durable download receipt.
+
+The optional **Fast video preview** on the Run dialog uses
+`FirstBlockCacheConfig({ threshold: 0.1 })` for one worker. It reuses
+similar residuals within the same prompt branch and can change details.
+It never edits a workflow or changes the duration, precision, prompt,
+guidance, seed or number of steps. Compare the same saved draft twice
+with `node tests/media-live.mjs --live --task=wan --cached` and then add
+`--fast-preview` after completing the cold run on this build. Preserve
+the independent `cached` and `fast-cached` receipts and inspect both videos.
+
 ## Device loss and testing
 
 A reported device loss terminates the affected worker and pauses generation

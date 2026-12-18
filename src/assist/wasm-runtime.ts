@@ -6,6 +6,8 @@ const packaged = new Set(['https://modiff.sourav-das.in', 'http://127.0.0.1:4962
 // Match the entire HTTPS authority. No userinfo, port or lookalike suffix.
 const spaceCdn = /^https:\/\/(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+cdn\.hf\.co\//
 const partSize = 256 * 1024
+const maxParts = 32
+const concurrency = 4
 const runtimeSize = 14_264_838
 // Same reviewed ONNX Runtime Web binary checked at build time by scripts/verify.mjs.
 const runtimeDigest = '06ba057753da3847e4c24f02d91ab133455b0817c69a44993a9a53a2146df9e3'
@@ -37,17 +39,18 @@ async function bounded(stream: ReadableStream<Uint8Array>, limit: number) {
   }
 }
 
-async function part(url: string, index: number, report: Report, hashes?: string[]) {
+async function part(url: string, index: number, report: Report, hashes?: string[], stop?: AbortSignal) {
   // Static Spaces may redirect large files to signed CDN links. Only numbered
   // pieces have an expected digest from the same-origin release manifest.
   const allowCdn = hashes !== undefined && spaces.has(location.origin)
   const target = url + '.part/' + (hashes ? index : 'manifest.json')
   for (let attempt = 0; ; attempt++) {
+    stop?.throwIfAborted()
     const controller = new AbortController()
     const timer = setTimeout(() => controller.abort(), 40_000)
     try {
       const response = await fetch(target, {
-        signal: controller.signal,
+        signal: stop ? AbortSignal.any([stop, controller.signal]) : controller.signal,
         mode: allowCdn ? 'cors' : 'same-origin',
         credentials: 'omit',
         redirect: allowCdn ? 'follow' : 'error',
@@ -73,6 +76,7 @@ async function part(url: string, index: number, report: Report, hashes?: string[
         throw new TypeError()
       return bytes
     } catch (error) {
+      stop?.throwIfAborted()
       if (error instanceof AssistError) throw error
       if (attempt === 2)
         throw new AssistError('Browser runtime download interrupted. Check your connection and try again.')
@@ -85,13 +89,63 @@ async function part(url: string, index: number, report: Report, hashes?: string[
   }
 }
 
-// Public hosts serve numbered slices of the gzip stream. Stop
-// terminates this worker, releasing every part without persisting private data.
+async function download(url: string, hashes: string[], report: Report) {
+  // Check the first numbered response before opening more CDN requests.
+  const parts = [await part(url, 0, report, hashes)]
+  let next = 1
+  let completed = 1
+  report({ label: 'Loading browser runtime', fraction: completed / hashes.length })
+  const group = new AbortController()
+  async function load() {
+    while (next < hashes.length) {
+      const index = next++
+      parts[index] = await part(url, index, report, hashes, group.signal)
+      group.signal.throwIfAborted()
+      report({ label: 'Loading browser runtime', fraction: ++completed / hashes.length })
+    }
+  }
+  try {
+    await Promise.all(Array.from({ length: concurrency }, load))
+    return new Blob(parts)
+  } finally {
+    group.abort()
+  }
+}
+
+// The independent release pin applies equally to stored and downloaded bytes.
+async function verify(compressed: Blob) {
+  try {
+    const stream = compressed.stream().pipeThrough(new DecompressionStream('gzip'))
+    const binary = await bounded(stream, runtimeSize)
+    if (binary.length === runtimeSize && (await sha256(binary)) === runtimeDigest) return binary
+  } catch {
+    // Never forward decompression errors or untrusted bytes to the UI.
+  }
+  throw new AssistError(invalid)
+}
+
+// Store only the complete compressed runtime. No request headers, redirects,
+// partial downloads or task data are shared between tool workers.
 export async function hostedRuntime(url: URL, report: Report) {
   if (!packaged.has(location.origin)) return
   if (url.href !== location.origin + url.pathname || !/^\/assets\/ort-wasm-simd-threaded-[\w-]+\.wasm$/.test(url.pathname))
     throw new AssistError(invalid)
   report({ label: 'Loading browser runtime' })
+  const key = url.href + '.gz'
+  let cache: Cache | undefined
+  try {
+    cache = await globalThis.caches?.open('modiff-runtime-v1')
+    const saved = await cache?.match(key)
+    if (saved) {
+      if (saved.status !== 200 || !saved.body) throw new AssistError(invalid)
+      const compressed = await bounded(saved.body, maxParts * partSize)
+      return await verify(new Blob([compressed]))
+    }
+  } catch {
+    // Storage may be disabled or evicted. Repair corrupt entries from the
+    // reviewed package and keep working even if storage remains unavailable.
+    await cache?.delete(key).catch(() => {})
+  }
   // A small static manifest also works on hosts without custom response headers.
   const raw = await part(url.href, 0, report)
   let hashes: unknown
@@ -100,21 +154,10 @@ export async function hostedRuntime(url: URL, report: Report) {
   } catch {
     throw new AssistError(invalid)
   }
-  if (!Array.isArray(hashes) || hashes.length < 1 || hashes.length > 32 ||
+  if (!Array.isArray(hashes) || hashes.length < 1 || hashes.length > maxParts ||
       !hashes.every((h) => typeof h === 'string' && /^[a-f0-9]{64}$/.test(h))) throw new AssistError(invalid)
-  const parts = []
-  for (let i = 0; i < hashes.length; i++) {
-    report({ label: 'Loading browser runtime', fraction: i / hashes.length })
-    parts.push(await part(url.href, i, report, hashes))
-  }
-  // Per-part digests detect interrupted transfers. Only the independent
-  // release pin below can authorize an executable binary.
-  try {
-    const stream = new Blob(parts).stream().pipeThrough(new DecompressionStream('gzip'))
-    const binary = await bounded(stream, runtimeSize)
-    if (binary.length === runtimeSize && (await sha256(binary)) === runtimeDigest) return binary
-  } catch {
-    // Never forward decompression errors or untrusted bytes to the UI.
-  }
-  throw new AssistError(invalid)
+  const compressed = await download(url.href, hashes, report)
+  const binary = await verify(compressed)
+  await cache?.put(key, new Response(compressed)).catch(() => {})
+  return binary
 }

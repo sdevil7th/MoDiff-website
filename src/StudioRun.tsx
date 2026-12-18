@@ -65,6 +65,7 @@ export function StudioRun({ frame, active, gen, busy, onResult }: Props) {
   const [result, setResult] = useState<Picture>()
   const [media, setMedia] = useState<Blob>()
   const [approved, setApproved] = useState(false)
+  const [fastPreview, setFastPreview] = useState(false)
   const [answer, setAnswer] = useState('')
   const [detached, setDetached] = useState(false)
   const [running, setRunning] = useState(false)
@@ -127,6 +128,7 @@ export function StudioRun({ frame, active, gen, busy, onResult }: Props) {
     setError('')
     setProgress('')
     setJob(undefined)
+    setFastPreview(false)
     setResult(undefined)
     setApproved(false)
     setMedia(undefined)
@@ -151,6 +153,7 @@ export function StudioRun({ frame, active, gen, busy, onResult }: Props) {
       validate(next)
       setError('')
       setApproved(false)
+      setFastPreview(false)
       setJob(next)
       void inventory()
     } catch (e) {
@@ -211,6 +214,7 @@ export function StudioRun({ frame, active, gen, busy, onResult }: Props) {
       validate(current)
       if (isMediaJob(current)) {
         const input = mediaInput(current)
+        if (fastPreview && current.task === 'text_to_video') input.fastPreview = true
         if (gen.resident) await gen.free()
         run.signal.throwIfAborted()
         const { runMedia } = await import('./media')
@@ -298,7 +302,7 @@ export function StudioRun({ frame, active, gen, busy, onResult }: Props) {
         </p>
       )}
       {media && job && isMediaJob(job) ? (
-        <MediaResult job={job} file={media} close={close} detached={detached} />
+        <MediaResult job={job} file={media} close={close} detached={detached} fastPreview={fastPreview} />
       ) : answer ? (
         <>
           <div
@@ -370,6 +374,21 @@ export function StudioRun({ frame, active, gen, busy, onResult }: Props) {
             ) : (
               <p>Relative depth from Media Input · Match input size</p>
             ))}
+          {job?.task === 'text_to_video' && (
+            <label className="video-preview-option">
+              <input
+                type="checkbox"
+                aria-label="Fast video preview"
+                checked={fastPreview}
+                disabled={running}
+                onChange={(event) => setFastPreview(event.target.checked)}
+              />
+              <span>
+                <b>Fast video preview</b>
+                <small>Reuse similar steps for this run. Motion and detail may change. The download size stays the same.</small>
+              </span>
+            </label>
+          )}
           {job && !running && (
             <p>
               {info?.cached

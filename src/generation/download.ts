@@ -9,8 +9,10 @@ const messages = {
   storage: 'The browser could not save the model. Free up storage for this site and try again.',
 }
 export class DownloadError extends Error {
+  readonly kind: keyof typeof messages
   constructor(kind: keyof typeof messages) {
     super(messages[kind])
+    this.kind = kind
   }
 }
 

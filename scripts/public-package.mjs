@@ -48,6 +48,13 @@ captioning run on the CPU. Image, video and music generation need a
 compatible WebGPU device and can download several gigabytes. A current
 desktop version of Chrome is recommended.
 
+Some Linux browsers cannot access a hardware WebGPU adapter, including
+Chrome 159 on the tested AMD Radeon 8060S. Keep default graphics settings.
+Depth, captioning and workflow editing still work on that machine.
+
+For a quicker video draft, select **Fast video preview** when you review the
+run. It can change motion and detail. Leave it off for the standard render.
+
 Model files come from Hugging Face. Each site and browser profile has its own
 model cache, drafts and library. Export drafts and save results before changing
 sites. Some browsers restrict storage inside embedded apps. In that case, open

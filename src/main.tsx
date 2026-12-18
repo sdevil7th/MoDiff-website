@@ -859,7 +859,12 @@ function App() {
               <p>
                 <b>Run a workflow.</b> Choose a task under Runs in browser, pick a browser model and click
                 Run. Other workflows run in desktop MoDiff after export.
-                {INVITE && ' You can generate images, captions, depth maps, short videos and music without a MoDiff account.'}
+                {INVITE && ' No MoDiff account is needed.'}
+              </p>
+              <p>
+                <b>Check your GPU.</b> Images, video and music need hardware WebGPU. Some Linux browsers
+                cannot access AMD graphics. Keep the default graphics settings and try captioning or depth
+                on the CPU if WebGPU is unavailable.
               </p>
               <div className="row beta-links">
                 <Link page="install">

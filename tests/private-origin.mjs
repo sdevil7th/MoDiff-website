@@ -7,6 +7,7 @@ import { mkdir, readFile, writeFile } from 'node:fs/promises'
 import { buildId } from './browser-options.mjs'
 import { pageHeaders, studioHeaders } from '../scripts/headers.ts'
 import { testerName } from '../scripts/netlify-gate.mjs'
+import { checkRobots, isSpaceAsset } from './space-delivery.mjs'
 
 export function policyFailures(path, headers) {
   const expected = path.startsWith('/studio/') ? studioHeaders : pageHeaders
@@ -60,6 +61,10 @@ if (selected.length) {
 }
 const config = publicTarget ? { origin: targets[publicTarget] } : process.argv.includes('--private') ? session() : {}
 export const hosted = config.origin
+const assets = publicTarget === 'space'
+  ? new Set(JSON.parse(readFileSync('output/production/release.json', 'utf8')).spaceFiles.map((file) => '/' + file.path))
+  : null
+export const spaceDelivery = (request) => isSpaceAsset(request, assets)
 // Start a clean browser context and let Chromium handle the origin-scoped
 // challenge. The application has no access to the credentials.
 export const privateBrowser = config.httpCredentials ? { httpCredentials: config.httpCredentials } : {}
@@ -88,6 +93,12 @@ export async function privateGet(path, auth = true) {
     headers: auth ? config.headers : {},
     signal: AbortSignal.timeout(75000),
   })
+}
+
+export function mediaRunMode(name) {
+  if (name === 'media-ace-repair') return 'repair'
+  if (name === 'media-wan-fast-cached') return 'cached'
+  return name.match(/^media-(?:wan|ace|qwen|multi)-(cold|resume|cached|new-cached|blocked|shared|upgrade)$/)?.[1]
 }
 
 export async function protect(context, name) {
@@ -122,6 +133,7 @@ export async function protect(context, name) {
     if (size.responseBodySize > 0) downloaded += size.responseBodySize
   }
   context.on('requestfinished', (request) => {
+    if (spaceDelivery(request)) return
     const url = new URL(request.url())
     if (url.hostname === 'huggingface.co' || url.hostname.endsWith('.hf.co')) {
       requests++
@@ -155,7 +167,7 @@ export async function protect(context, name) {
       const r = await page.goto(hosted + '/robots.txt', { timeout: 75000 })
       assert.equal(r?.status(), 200)
       assert.equal(page.url(), hosted + '/robots.txt')
-      assert.equal(digest(await r.body()), digest(await readFile('dist/robots.txt')))
+      checkRobots(hosted, await r.body(), await readFile('dist/robots.txt'))
       return await page.evaluate(async () => ({
         secure: isSecureContext,
         caches: await caches.keys(),
@@ -168,10 +180,7 @@ export async function protect(context, name) {
   }
   report.before = await inspect()
   assert(report.before.secure)
-  const mediaMode =
-    name === 'media-ace-repair'
-      ? 'repair'
-      : name.match(/^media-(?:wan|ace|qwen|multi)-(cold|resume|cached|new-cached|blocked|shared|upgrade)$/)?.[1]
+  const mediaMode = mediaRunMode(name)
   const continuing = name === 'choose-generate-resume' || (mediaMode && !['cold', 'blocked'].includes(mediaMode))
   if (
     !continuing &&

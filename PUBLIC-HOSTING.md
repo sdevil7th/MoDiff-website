@@ -10,6 +10,10 @@ The app downloads model files after confirmation. [Optional Hub access](HUGGING-
 
 Both hosts serve the same numbered pieces and hash list for the compressed CPU runtime. Each part has a 40-second deadline and two retries. The worker verifies the final decompressed digest independently. Custom HTTP headers on Netlify enforce the page and Studio policies separately. Static Spaces use early HTML policies and browser checks for the Hub wrapper and nested Studio. Open the Space in its own tab if ancestor verification or embedded storage is unavailable. Token entry works only in a top-level tab.
 
+The CPU worker validates the first numbered piece, then requests up to four remaining pieces concurrently. It saves only the complete verified gzip in a separate origin-local cache and verifies the decompressed digest again on reuse. A damaged entry triggers a new download. After a cold video or music run starts denoising, the worker can fetch the pinned decoder ranges while the GPU works. These in-flight bytes are temporary until the library loads them. Closing the tab before that point can require another transfer. Partial and cached models keep the normal recovery path.
+
+**Fast video preview** applies to a single review. It uses the pinned Wan transformer's first-block cache, which can change motion or detail. The standard path stays selected for new runs and restored drafts. Both modes keep the same model download and 30-step schedule. See the [Linux checks](STRIX-HALO.md) before testing a browser that does not expose hardware WebGPU.
+
 Static Spaces redirects larger binary files to its CDN. Only the Space package adds `https://*.cdn.hf.co` to its image policies and Studio catalog connections. Catalog files are checked against their packaged sizes and hashes before decompression. The runtime manifest stays on the original host. Numbered pieces and catalog files can follow anonymous redirects to the CDN on the Space. The audit checks the final bytes and recognizes only the reviewed Space creator and social preview additions to HTML.
 
 The Space host serves its own `robots.txt` with `Allow: /`. The live audit reports this exact override separately. The app pages keep their `noindex` tags. The public Hub listing is discoverable. Netlify serves the packaged crawler rules.
@@ -68,3 +72,44 @@ node tests/public-browser.mjs hub --live
 ```
 
 The HTTP tests compare served files against the local release, including the runtime hash. Investigate differences before accepting a deployment. Chrome checks use new contexts with no saved login. With `--live` each downloads the depth model, checks the output, reruns with cached weights and compares the result. Without that flag they only check app and editor readiness. The manual GitHub workflow uses the latter mode and no site secret.
+
+## Five live Studio workflows
+
+Use a separate disposable working copy for each origin on each machine. Each copy needs the same audited build, production manifest and sample PNG described above. The profiles and receipts use common relative paths. Keep each profile for both runs of its workflow. The commands below target the full-page Space. Repeat with `netlify` in place of `space` in the other copy. The embedded Hub check above is a separate test.
+
+On all machines, run depth and captioning. Each second command reopens Chrome and uses the saved workflow.
+
+```sh
+node tests/device-check.mjs --public=space
+node tests/choose-run-live.mjs --public=space --live --task=depth
+node tests/choose-run-live.mjs --public=space --live --task=depth --cached
+node tests/choose-run-live.mjs --public=space --live --task=caption
+node tests/choose-run-live.mjs --public=space --live --task=caption --cached
+```
+
+On the supported Windows and macOS machines, allow about 20 GB of model traffic per origin for all five workflows. Check free space for browser storage and temporary files. Run one GPU workflow at a time. The media checks below validate the pinned revisions, transfer counts, saved selections and exported MP4 and WAV files against their receipts.
+
+```sh
+node tests/device-check.mjs --public=space --compute
+node tests/media-live.mjs --public=space --live --task=wan
+node tests/media-live.mjs --public=space --live --task=wan --cached
+node tests/media-live.mjs --public=space --live --task=wan --cached --fast-preview
+node tests/public-media-check.mjs . space wan
+node tests/media-live.mjs --public=space --live --task=ace
+node tests/media-live.mjs --public=space --live --task=ace --cached
+node tests/public-media-check.mjs . space ace
+node tests/choose-run-live.mjs --public=space --live --task=generate
+node tests/choose-run-live.mjs --public=space --live --task=generate --cached
+```
+
+On the Evo X2 with no hardware WebGPU adapter, verify the unavailable state instead. These checks must stop before any weight download. Record all three as unavailable and omit cached timings.
+
+```sh
+node tests/choose-run-live.mjs --public=space --live --task=blocked
+node tests/media-live.mjs --public=space --live --task=wan --blocked
+node tests/public-media-check.mjs . space wan
+node tests/media-live.mjs --public=space --live --task=ace --blocked
+node tests/public-media-check.mjs . space ace
+```
+
+On the Space, the live tests allow the host's exact crawler policy override. They exclude single redirects from packaged binaries to the Hugging Face CDN when measuring model traffic. Model requests still count on that CDN. Inspect both the weight byte count and the generated result. A cached run can still make metadata requests. Preserve the receipts, screenshots and samples locally. Keep browser profiles out of reports and source control.

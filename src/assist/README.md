@@ -16,7 +16,7 @@ Call `runAssist` only after the user chooses a task and accepts the model downlo
 | detect | [YOLOS Tiny](https://huggingface.co/Xenova/yolos-tiny/tree/4c9a10a995f309a4183e74e0f5e9963418e7462d) | 9.67 MB | One image with common objects |
 | ocr | [TrOCR Small Handwritten](https://huggingface.co/Xenova/trocr-small-handwritten/tree/02bea33ca09a70e2e2d91140a7e6e1a729606a5b) | 68.11 MB | One closely cropped line of English handwriting |
 
-The first run also needs the common WASM runtime of about 14.3 MB. Images must fit 16 MiB and 16 megapixels with aspect ratio between 1:4 and 4:1. OCR allows wider lines up to 16:1. Analysis and PNG results use at most 1,024 pixels on the long side. The audio decoder uses a 16 kHz mono buffer. These tools request no microphone or camera access. The browser sends model requests to Hugging Face and its delivery hosts. The input files and prompts stay in the browser.
+The first run also needs the common WASM runtime of about 14.3 MB after decompression. Images must fit 16 MiB and 16 megapixels with aspect ratio between 1:4 and 4:1. OCR allows wider lines up to 16:1. Analysis and PNG results use at most 1,024 pixels on the long side. The audio decoder uses a 16 kHz mono buffer. These tools request no microphone or camera access. The browser sends model requests to Hugging Face and its delivery hosts. The input files and prompts stay in the browser.
 
 The three vision tools use the built-in [Transformers.js pipelines](https://huggingface.co/docs/transformers.js/api/pipelines). All three take a local image blob.
 
@@ -28,7 +28,9 @@ The three vision tools use the built-in [Transformers.js pipelines](https://hugg
 
 ## Interrupted downloads
 
-On Netlify and Hugging Face Spaces each tool run reads a small static manifest and fetches the ONNX WebAssembly runtime in 256 KiB parts of a gzip stream. Every part has its own 40-second deadline. The worker retries a temporary failure up to twice while retaining the preceding parts in memory. It checks each part and verifies the decompressed binary against the reviewed SHA-256 before passing it to ONNX Runtime. Stop or reload releases the runtime. A later run downloads it again, including when model weights are cached. Local development and Vite preview continue to use the bundled WASM URL directly.
+On Netlify and Hugging Face Spaces the first CPU tool run after confirmation reads a small static manifest and fetches the ONNX WebAssembly runtime in 256 KiB parts of a gzip stream. Once the first part passes verification, the worker requests up to four parts at a time. Every attempt has a 40-second deadline. The worker retries a temporary failure up to twice for the affected part and cancels outstanding requests on a permanent failure. Stop or reload discards incomplete runtime downloads. Local development and Vite preview continue to use the bundled WASM URL directly.
+
+The worker checks each downloaded part and independently verifies the decompressed binary against the reviewed size and SHA-256 before use. Only then can it store the compressed bytes in the site’s `modiff-runtime-v1` cache. Each new worker rechecks the size and SHA-256 of the decompressed runtime before execution. Compressed reads are limited to 32 parts and decoded reads to 14,264,838 bytes. A corrupt, missing or inaccessible cache entry triggers a fresh verified download. A storage failure does not prevent use of verified bytes in memory. The seven CPU tools share the runtime within a browser storage partition. Removing a model leaves this shared cache intact. The runtime entry contains no inputs, model files, credentials or signed URLs.
 
 Each ONNX transfer starts as a normal request for a pinned file. The worker saves completed 4 MiB parts in the same task cache under the pinned URL with a local `?modiff-part=<byte offset>` suffix. These records cannot satisfy the full-file inventory. A retry checks each part's size and SHA-256, then requests the suffix after the contiguous prefix from the original pinned URL. Bytes received after the last committed part may transfer again. If the server ignores Range and responds with 200, that file restarts in full. A 416 drops the unusable prefix for the next attempt. The worker always verifies the assembled file against the reviewed whole-file digest before use. Completed files keep their original cache keys.
 
@@ -39,10 +41,13 @@ Connection failures and temporary server errors receive up to two automatic retr
 Run these commands from the website root. The unit tests require no downloads. Live tests require Chrome, a free loopback port 4804 and permission to download the specified model files.
 
 ```powershell
-node --test tests/assist.test.mjs tests/assist-recovery.test.mjs
+node --test tests/assist.test.mjs tests/assist-recovery.test.mjs tests/wasm-runtime.test.mjs
+node tests/wasm-runtime-browser.mjs
 node tests/assist-live.mjs --live
 node tests/assist-live.mjs --live --cached
 ```
+
+The offline runtime test uses Chrome, the actual worker bundle and a fixed 100 ms delay per runtime request. The serial measurement includes only sequential retrieval of the same manifest and pieces. First, cached and repair measurements include worker startup through the simulated model boundary. The repair run replaces a damaged cache entry and retries a dropped part. These measurements exclude model transfer and inference.
 
 The default sample is the gallery fox. Use `--generated` after the Bonsai live test to read its seed 821 output. For speech, create a short synthetic audio file and include `--speech` on both runs.
 

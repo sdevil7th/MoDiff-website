@@ -2,8 +2,17 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import { spawnSync } from 'node:child_process'
 import { randomBytes } from 'node:crypto'
-import { applicationBody, digest, policyFailures } from './private-origin.mjs'
+import { applicationBody, digest, mediaRunMode, policyFailures } from './private-origin.mjs'
 import { pageHeaders, staticHeaders, studioHeaders } from '../scripts/headers.ts'
+
+test('only the explicit video preview restart can use an existing preview profile', () => {
+  assert.equal(mediaRunMode('media-wan-fast-cached'), 'cached')
+  assert.equal(mediaRunMode('media-wan-cached'), 'cached')
+  assert.equal(mediaRunMode('media-wan-cold'), 'cold')
+  assert.equal(mediaRunMode('media-wan-blocked'), 'blocked')
+  for (const name of ['media-ace-fast-cached', 'media-wan-fast', 'media-wan-fast-cached-extra'])
+    assert.equal(mediaRunMode(name), undefined)
+})
 
 // Exercise the real --private pipe in isolation. Deny all network access and
 // never echo subprocess output, even if the credential parser regresses.
