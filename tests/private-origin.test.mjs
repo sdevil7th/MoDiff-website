@@ -2,6 +2,9 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import { spawnSync } from 'node:child_process'
 import { randomBytes } from 'node:crypto'
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
 import { applicationBody, digest, mediaRunMode, policyFailures } from './private-origin.mjs'
 import { pageHeaders, staticHeaders, studioHeaders } from '../scripts/headers.ts'
 
@@ -20,13 +23,22 @@ const origin = 'https://modiff.sourav-das.in'
 const password = randomBytes(32).toString('base64url')
 const basic = { origin, username: 'modiff', password }
 const legacy = { origin: 'https://example.chatgpt.site', token: randomBytes(32).toString('hex') }
-test('public runners cannot consume credentials or accept arbitrary origins', () => {
+test('public runners cannot consume credentials or accept arbitrary origins', (t) => {
+  // Run before packaging in CI. Never rely on a previous release in the working tree.
+  const cwd = mkdtempSync(join(tmpdir(), 'modiff-space-origin-'))
+  t.after(() => rmSync(cwd, { recursive: true, force: true }))
+  const manifest = join(cwd, 'output', 'production', 'release.json')
+  const runner = new URL('./private-origin.mjs', import.meta.url).href
   const invoke = (...args) => spawnSync(process.execPath, [
     '--input-type=module', '-e', `
       import assert from 'node:assert/strict'
-      const { hosted, privateBrowser, privateGet } = await import('./tests/private-origin.mjs')
+      const { hosted, privateBrowser, privateGet, spaceDelivery } = await import(${JSON.stringify(runner)})
       assert.equal(hosted, 'https://sourav-das-modiff.static.hf.space')
       assert.deepEqual(privateBrowser, {})
+      const request = (url, parent) => ({ url: () => url, method: () => 'GET', redirectedFrom: () => parent })
+      const cdn = 'https://us.aws.cdn.hf.co/objects/example'
+      assert(spaceDelivery(request(cdn, request(hosted + '/studio/fixture.bin'))))
+      assert(!spaceDelivery(request(cdn, request(hosted + '/studio/unknown.bin'))))
       globalThis.fetch = async (url, options) => {
         assert.equal(url.origin, hosted)
         assert.deepEqual([...new Headers(options.headers).keys()], [])
@@ -34,7 +46,10 @@ test('public runners cannot consume credentials or accept arbitrary origins', ()
       }
       await privateGet('/app/')
     `, '--', ...args,
-  ], {input: JSON.stringify(basic)})
+  ], { cwd, input: JSON.stringify(basic), windowsHide: true })
+  assert.notEqual(invoke('--public=space').status, 0, 'A missing Space manifest must fail closed')
+  mkdirSync(join(cwd, 'output', 'production'), { recursive: true })
+  writeFileSync(manifest, JSON.stringify({ spaceFiles: [{ path: 'studio/fixture.bin' }] }))
   assert.equal(invoke('--public=space').status, 0)
   for (const arg of ['--private', '--dev=invite', '--public=space', '--public=other'])
     assert.notEqual(invoke('--public=space', arg).status, 0)
