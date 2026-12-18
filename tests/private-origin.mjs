@@ -6,6 +6,7 @@ import { readFileSync } from 'node:fs'
 import { mkdir, readFile, writeFile } from 'node:fs/promises'
 import { buildId } from './browser-options.mjs'
 import { pageHeaders, studioHeaders } from '../scripts/headers.ts'
+import { testerName } from '../scripts/netlify-gate.mjs'
 
 export function policyFailures(path, headers) {
   const expected = path.startsWith('/studio/') ? studioHeaders : pageHeaders
@@ -13,23 +14,27 @@ export function policyFailures(path, headers) {
 }
 
 const netlify = 'https://modiff.sourav-das.in'
+export function betaCredentials(input) {
+  const { origin, username, password } = input
+  assert(Object.keys(input).sort().join(',') === 'origin,password,username' && origin === netlify)
+  assert(typeof username === 'string' && (username === 'modiff' || testerName.test(username)))
+  assert(typeof password === 'string' && password.length === 43)
+  const bytes = Buffer.from(password, 'base64url')
+  assert(bytes.length === 32 && bytes.toString('base64url') === password)
+  return {
+    origin,
+    httpCredentials: { origin, username, password },
+    headers: { Authorization: 'Basic ' + Buffer.from(username + ':' + password).toString('base64') },
+  }
+}
+
 function session() {
   try {
     assert(!process.stdin.isTTY)
     const input = JSON.parse(readFileSync(0, 'utf8'))
-    const { origin, username, password, token } = input
+    const { origin, token } = input
     const fields = Object.keys(input).sort().join(',')
-    if (origin === netlify) {
-      assert(fields === 'origin,password,username' && username === 'modiff')
-      assert(typeof password === 'string' && password.length === 43)
-      const bytes = Buffer.from(password, 'base64url')
-      assert(bytes.length === 32 && bytes.toString('base64url') === password)
-      return {
-        origin,
-        httpCredentials: { origin, username, password },
-        headers: { Authorization: 'Basic ' + Buffer.from(username + ':' + password).toString('base64') },
-      }
-    }
+    if (origin === netlify) return betaCredentials(input)
     assert(fields === 'origin,token' && typeof origin === 'string' && new URL(origin).origin === origin)
     assert(/^https:\/\/[a-z0-9.-]+\.chatgpt\.site$/.test(origin))
     assert(typeof token === 'string' && token.length > 20 && /^[!-~]+$/.test(token))

@@ -36,6 +36,25 @@ for (const file of release.files) {
   assert.equal(digest(compressed ? gunzipSync(raw) : raw), file.sha256, path)
   assert(raw.length < 4500000, 'Buffered response exceeds size budget for ' + path)
   if (file.path.endsWith('.wasm')) {
+    assert(compressed)
+    const size = 256 * 1024
+    const count = Math.ceil(raw.length / size)
+    for (let index = 0; index < count; index++) {
+      const url = path + '.part/' + index
+      const denied = await request(url, false)
+      assert.equal(denied.status, 401)
+      assert.equal(denied.body, null)
+      assert.equal(denied.headers.get('x-modiff-sha256'), null)
+      const part = await request(url, true)
+      assert.equal(part.status, 200)
+      assert.equal(part.headers.get('x-modiff-part'), index + '/' + count)
+      assert.equal(part.headers.get('content-encoding'), null)
+      assert.match(part.headers.get('cache-control'), /no-store/)
+      const expected = digest(raw.subarray(index * size, (index + 1) * size))
+      assert.equal(part.headers.get('x-modiff-sha256'), expected)
+      assert.equal(digest(Buffer.from(await part.arrayBuffer())), expected)
+      assert.equal((await request(url, false)).status, 401)
+    }
     const identity = await request(path, true, 'gzip;q=0')
     assert.equal(identity.headers.get('content-encoding'), null)
     assert.equal(digest(Buffer.from(await identity.arrayBuffer())), file.sha256)

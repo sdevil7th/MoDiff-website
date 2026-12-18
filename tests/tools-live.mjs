@@ -3,7 +3,7 @@
 import assert from 'node:assert/strict'
 import fs from 'node:fs/promises'
 import { chromium } from 'playwright'
-import { hosted, protect } from './private-origin.mjs'
+import { hosted, privateBrowser, protect } from './private-origin.mjs'
 import { preview } from 'vite'
 import { browserOptions, buildId } from './browser-options.mjs'
 if (!process.argv.includes('--live')) throw new Error('Pass --live for model downloads.')
@@ -19,6 +19,7 @@ try {
     hosted ? '' : process.env.MODIFF_TOOLS_TEST_PROFILE || root + '/profile',
     {
       ...browserOptions(),
+      ...privateBrowser,
       acceptDownloads: true,
       viewport: { width: 1440, height: 1000 },
     },
@@ -29,7 +30,7 @@ try {
   const external = new Set()
   ctx.on('request', (req) => {
     const u = new URL(req.url())
-    if (u.origin === base || u.protocol === 'data:') return
+    if (u.origin === base || u.protocol === 'data:' || u.protocol === 'blob:') return
     if (
       u.protocol !== 'https:' ||
       !(u.hostname === 'huggingface.co' || u.hostname.endsWith('.hf.co')) ||

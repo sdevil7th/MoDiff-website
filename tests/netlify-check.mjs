@@ -8,6 +8,7 @@ import { chromium } from 'playwright'
 import { audit } from '../scripts/release.mjs'
 import { pageHeaders, studioHeaders } from '../scripts/headers.ts'
 import { browserOptions } from './browser-options.mjs'
+import { betaCredentials } from './private-origin.mjs'
 
 const origin = 'https://modiff.sourav-das.in'
 const args = process.argv.slice(2)
@@ -45,12 +46,7 @@ const paths = [...pages.map(canonical), ...(full ? files.keys() : [...pages, ...
 function credentials() {
   assert(!process.stdin.isTTY, 'Use a pipe for the test session')
   try {
-    const input = JSON.parse(readFileSync(0, 'utf8'))
-    const { username, password } = input
-    assert(input.origin === origin && username === 'modiff')
-    assert(typeof password === 'string' && /^[A-Za-z0-9_-]{43}$/.test(password))
-    const authorization = 'Basic ' + Buffer.from(username + ':' + password).toString('base64')
-    return { headers: { authorization }, httpCredentials: { origin, username, password } }
+    return betaCredentials(JSON.parse(readFileSync(0, 'utf8')))
   } catch {
     throw Error('Invalid test session')
   }

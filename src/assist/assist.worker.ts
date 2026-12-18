@@ -19,6 +19,7 @@ import {
 } from './protocol.ts'
 import { checkpointFetch } from './checkpoint.ts'
 import { annotate, combineMask } from './vision.ts'
+import { hostedRuntime } from './wasm-runtime.ts'
 
 const send = (message: AssistEvent) => self.postMessage(message)
 const progress = (progress: AssistProgress) => send({ progress })
@@ -59,7 +60,10 @@ async function run(
   const entry = ASSIST_MODELS[task]
   const backend = env.backends.onnx.wasm!
   backend.numThreads = 1
-  backend.wasmPaths = { wasm: new URL(wasm, location.href).href, mjs: new URL(mjs, location.href).href }
+  const runtime = new URL(wasm, location.href)
+  backend.wasmPaths = { wasm: runtime.href, mjs: new URL(mjs, location.href).href }
+  const binary = await hostedRuntime(runtime, progress)
+  if (binary) backend.wasmBinary = binary
   env.allowLocalModels = false
   // Some upstream helpers resolve config.json before forwarding the chosen
   // revision. Force every request through the same immutable root.

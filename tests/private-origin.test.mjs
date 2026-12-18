@@ -62,6 +62,13 @@ test('private runner scopes Basic auth to the exact beta origin and sends nothin
   assert.equal(result.status, 0)
 })
 
+test('private runner accepts a scoped tester, never an arbitrary username', () => {
+  const tester = { ...basic, username: 'tester-1234abcd' }
+  assert.equal(invoke(tester, "assert.equal(privateBrowser.httpCredentials.username, 'tester-1234abcd')").status, 0)
+  for (const username of ['tester-abc', 'tester-ABCDEFGHI', 'tester-1234abcd:', 'tester-../../secret'])
+    assert.equal(invoke({ ...tester, username }).rejected, true)
+})
+
 test('private runner retains the legacy origin-specific service header', () => {
   const result = invoke(
     legacy,

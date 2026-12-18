@@ -37,6 +37,9 @@ assert(!(process.platform === 'linux' && task === 'generate'), 'Use --task=block
 const depth = task === 'depth'
 const caption = task === 'caption'
 const cpu = depth || caption
+const dropPart = process.argv.includes('--drop-runtime-part')
+const runtimeTest = hosted === 'https://modiff.sourav-das.in' && cpu
+assert(!dropPart || runtimeTest, 'Runtime fault injection is only for protected Transformers.js tests')
 const interrupt = process.argv.includes('--interrupt')
 assert(!interrupt || (cpu && !cached))
 const blocked = task === 'blocked'
@@ -146,6 +149,22 @@ try {
     report.interruptedWeightBytes = interrupted.weightBytes
   }
   const finish = await protect(ctx, 'choose-' + key + (cached || resume ? '-' + run : ''))
+  if (runtimeTest) {
+    const runtime = { requests: [], dropped: false, completeFile: 0 }
+    report.runtime = runtime
+    await ctx.route(/^https:\/\/modiff\.sourav-das\.in\/assets\/[^/]+\.wasm(?:\.part\/.*)?$/, async (route) => {
+      const path = new URL(route.request().url()).pathname
+      if (!consent) errors.push('Runtime requested before consent')
+      const index = /\.wasm\.part\/(\d+)$/.exec(path)?.[1]
+      if (!index) runtime.completeFile++
+      else runtime.requests.push(Number(index))
+      if (dropPart && index === '5' && !runtime.dropped) {
+        runtime.dropped = true
+        return route.abort('connectionreset')
+      }
+      return route.fallback()
+    })
+  }
   const external = (req) => {
     const url = new URL(req.url())
     return url.origin !== base && !['blob:', 'data:'].includes(url.protocol)
@@ -518,6 +537,11 @@ try {
   }
   await Promise.all(measurements)
   await finish?.()
+  if (runtimeTest && !interrupt) {
+    const expected = Array.from({ length: 15 }, (_, i) => i)
+    if (dropPart) expected.splice(5, 0, 5)
+    assert.deepEqual(report.runtime, { requests: expected, dropped: dropPart, completeFile: 0 })
+  }
   assert.deepEqual(errors, [])
   assert.equal(report.unmeasured, 0)
   if (blocked || (cpu && cached)) assert.equal(report.gets + report.heads, 0)

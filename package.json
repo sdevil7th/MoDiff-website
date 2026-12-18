@@ -1,6 +1,6 @@
 {
   "name": "modiff-website",
-  "version": "0.4.0-beta.10",
+  "version": "0.4.0-beta.11",
   "private": true,
   "type": "module",
   "engines": {
@@ -32,6 +32,7 @@
   },
   "devDependencies": {
     "@eslint/js": "9.39.4",
+    "@netlify/blobs": "11.1.0",
     "@types/node": "24.12.4",
     "@types/react": "19.2.16",
     "@types/react-dom": "19.2.3",

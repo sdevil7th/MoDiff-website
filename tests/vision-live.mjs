@@ -4,7 +4,7 @@ import assert from 'node:assert/strict'
 import { createHash } from 'node:crypto'
 import fs from 'node:fs/promises'
 import { chromium } from 'playwright'
-import { hosted, protect, blockedInline } from './private-origin.mjs'
+import { hosted, privateBrowser, protect, blockedInline } from './private-origin.mjs'
 import { preview } from 'vite'
 import { browserOptions, buildId } from './browser-options.mjs'
 
@@ -37,6 +37,7 @@ try {
       : process.env.MODIFF_TOOLS_TEST_PROFILE || 'output/tools-live/profile',
     {
       ...browserOptions(),
+      ...privateBrowser,
       acceptDownloads: true,
       viewport: { width: 1440, height: 990 },
     },

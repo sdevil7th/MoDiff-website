@@ -1,6 +1,7 @@
 // Package a reviewed release for a private Site. The Site's access policy runs
 // before this read-only Worker. Neither visitor data nor model files belong here.
 import assert from 'node:assert/strict'
+import { createHash } from 'node:crypto'
 import { gzipSync } from 'node:zlib'
 import { readFileSync, writeFileSync } from 'node:fs'
 import { extname, join, resolve } from 'node:path'
@@ -31,8 +32,18 @@ const mime = {
 // backing store exists at runtime. Only declared paths and aliases resolve.
 function makeWorker(entries, page, studio) {
   const files = new Map()
-  for (const [name, ...data] of entries) {
+  for (const data of entries) {
+    const { name, chunks, hashes } = data
     files.set('/' + name, data)
+    // Derive only the known part URLs. Each part uses the same bytes as
+    // the ordinary response and is opaque until all parts are reassembled.
+    hashes?.forEach((hash, index) => {
+      files.set('/' + name + '.part/' + index, {
+        type: 'application/octet-stream',
+        chunks: [chunks[index]],
+        headers: { 'X-MoDiff-Part': index + '/' + chunks.length, 'X-MoDiff-SHA256': hash },
+      })
+    })
     if (name === '404.html') files.set('/404', data)
     if (name === 'index.html' || name.endsWith('/index.html')) {
       const dir = '/' + name.slice(0, -'index.html'.length)
@@ -52,28 +63,31 @@ function makeWorker(entries, page, studio) {
         return new Response(null, { status: 405, headers: { ...headers, Allow: 'GET, HEAD' } })
       }
       const file = files.get(path)
-      const [type, compressed, encoded] = file || files.get('/404.html')
+      const { type, compressed, chunks } = file || files.get('/404.html')
       headers['Content-Type'] = type
+      Object.assign(headers, file?.headers)
+      // Preserve positive gzip offers with quality weights, including on HEAD.
+      // An individual part is never a complete gzip stream.
+      const accept = request.headers.get('accept-encoding') || ''
+      const gzip = compressed && accept.split(',').some((entry) => {
+        const match = /^gzip(?:\s*;\s*q=(0(?:\.\d{0,3})?|1(?:\.0{0,3})?))?$/i.exec(entry.trim())
+        return match && Number(match[1] ?? 1) > 0
+      })
+      if (gzip) headers['Content-Encoding'] = 'gzip'
       let body = null
       if (request.method !== 'HEAD') {
         // Decode in bounded chunks, including the large ONNX WebAssembly file.
-        let offset = 0
+        let index = 0
         body = new ReadableStream({
           pull(controller) {
-            if (offset === encoded.length) return controller.close()
-            const part = encoded.slice(offset, offset + 65536)
-            offset += part.length
-            const binary = atob(part)
+            if (index === chunks.length) return controller.close()
+            const binary = atob(chunks[index++])
             const bytes = new Uint8Array(binary.length)
             for (let i = 0; i < bytes.length; i++) bytes[i] = binary.charCodeAt(i)
             controller.enqueue(bytes)
           },
         })
-        // The hosted function can pass through an existing gzip buffer.
-        // This keeps the large WASM runtime below buffered response limits.
-        const accept = request.headers.get('accept-encoding') || ''
-        if (compressed && /(?:^|,)\s*gzip\s*(?:,|$)/i.test(accept)) headers['Content-Encoding'] = 'gzip'
-        else if (compressed) body = body.pipeThrough(new DecompressionStream('gzip'))
+        if (compressed && !gzip) body = body.pipeThrough(new DecompressionStream('gzip'))
       }
       return new Response(body, { status: file ? 200 : 404, headers })
     },
@@ -89,8 +103,19 @@ export function bundle(root, manifest, expectedEdition) {
     assert.equal(typeof type, 'string', 'Missing MIME type for ' + path)
     const bytes = readFileSync(join(root, path))
     const zipped = gzipSync(bytes, { level: 9 })
-    const compress = zipped.length + 128 < bytes.length
-    return [path, type, compress, (compress ? zipped : bytes).toString('base64')]
+    const runtime = type === 'application/wasm'
+    const compressed = runtime || zipped.length + 128 < bytes.length
+    const payload = compressed ? zipped : bytes
+    const size = runtime ? 256 * 1024 : 48 * 1024
+    const chunks = []
+    const hashes = runtime ? [] : undefined
+    for (let start = 0; start < payload.length; start += size) {
+      const slice = payload.subarray(start, start + size)
+      chunks.push(slice.toString('base64'))
+      hashes?.push(createHash('sha256').update(slice).digest('hex'))
+    }
+    if (runtime) assert(chunks.length <= 32, 'WASM exceeds the browser download limit')
+    return { name: path, type, compressed, chunks, hashes }
   })
   const module = [
     '// MoDiff Web ' + manifest.version + ' ' + manifest.build,

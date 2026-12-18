@@ -28,6 +28,7 @@ jobs:
       - run: npm run verify:invite
       - run: node scripts/netlify-package.mjs --release
       - run: node tests/netlify-package.mjs
+      - run: node tests/wasm-runtime-browser.mjs
       - run: node tests/dev-smoke.mjs
         env:
           MODIFF_EDITION: invite

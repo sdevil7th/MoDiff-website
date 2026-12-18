@@ -37,10 +37,12 @@ writeFileSync(join(base, 'lib/content.mjs'), content)
 writeFileSync(join(base, 'lib/gate.mjs'), readFileSync(new URL('netlify-gate.mjs', import.meta.url)))
 writeFileSync(
   join(base, 'functions/beta.mjs'),
-  `import { respond } from '../lib/gate.mjs'
+  `import { getStore } from '@netlify/blobs'
+import { respond, testerStore } from '../lib/gate.mjs'
 import app from '../lib/content.mjs'
 export const config = { path: '/*', preferStatic: false }
-export default async (request) => respond(request, process.env.MODIFF_ACCESS_SHA256, app)
+const readTester = (key) => getStore({name: testerStore, consistency: 'strong'}).get(key, {type: 'json'})
+export default async (request) => respond(request, process.env.MODIFF_ACCESS_SHA256, app, readTester)
 `,
 )
 console.log('Prepared private function', mode, 'with a plain unavailable page as the only public file')

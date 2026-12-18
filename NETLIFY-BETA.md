@@ -16,12 +16,21 @@ credential. Netlify project and deploy aliases return no app content.
 The public directory contains one generic unavailable page. Neither the
 site code nor the studio catalogs are present in that directory.
 
-The browser prompts for HTTP Basic credentials. The single operator login
+The browser prompts for HTTP Basic credentials. The operator login
 uses the username `modiff` and a dedicated password consisting of 32 random
 bytes encoded as unpadded base64url. Store it in a secure credential store.
 Use a private browser window and close all private windows to end a test
-session. There is no in-app logout or individual account revocation.
-Use a separate access decision before adding testers.
+session. There is no in-app logout. Keep this credential private.
+
+Use [individual tester logins](TESTER-ACCESS.md) for everyone else.
+The operator creates, rotates and revokes IDs locally. Each ID has a random
+password and a fixed expiry. The function checks the current digest and
+expiry on every tester request with a strong read from the project's
+Netlify Blobs store. A failed read returns 503. Disabled and expired IDs
+receive 401. No redeployment is needed for these changes. A visitor who
+already downloaded a file can keep it. Browser storage remains scoped to
+the site and profile, so testers sharing a computer should use separate
+browser profiles.
 
 Set the project's `MODIFF_ACCESS_SHA256` to the lowercase SHA-256 hex digest
 of the entire HTTP Authorization value, including the `Basic ` prefix and
@@ -31,6 +40,23 @@ the project environment, repository, build, command line and log files.
 To rotate, set a fresh digest in this project only, deploy a new version,
 check the old credential fails and the new one works, and verify the aliases.
 Do not restore a historic deployment with a retired digest.
+
+## Runtime delivery
+
+The seven Transformers.js tools on the protected domain load the approved
+ONNX WebAssembly file as numbered pieces of one gzip stream. Each request
+to `<runtime>.wasm.part/<index>` returns up to 256 KiB with a zero-based
+`X-MoDiff-Part` index and count plus `X-MoDiff-SHA256` over the part bytes.
+Every piece requires authentication. The worker checks size and digest,
+retries a transient failure twice and uses a 40-second deadline per attempt.
+Earlier verified pieces survive a retry within that job. Stop, refresh and
+a new job discard the in-memory runtime. The existing model cache is separate.
+
+The assembled runtime must match the pinned uncompressed size and SHA-256
+before ONNX receives it. The old single-file URL stays available for release
+comparisons and local builds. Slow transfers through that URL can still hit
+the [Netlify streaming limit](https://docs.netlify.com/build/functions/api/).
+The browser worker uses the numbered requests on the beta domain.
 
 ## Releases
 
@@ -83,10 +109,15 @@ store using a pipe. The only accepted beta origin is
 | `node tests/private-frame.mjs --private` | Same-origin Studio and blocked external framing. |
 | `node tests/invite.mjs --private` | Browser model choices and exclusion of the two research workflows. |
 | `node tests/device-check.mjs --private --compute` | A real adapter and three small numerical checks. |
+| `node tests/netlify-runtime-live.mjs --private --slow` | With a temporary tester ID, use Chrome's network emulation at 32 KiB/s, verify every piece and the final 14,264,838 bytes. |
+| `node tests/netlify-runtime-live.mjs --private --revoke` | Revoke the temporary ID in a separate terminal at the prompt. Verify the next request in the same browser is rejected. Use `--denied` instead with an expired or revoked login. |
 | `node tests/choose-run-live.mjs --private --live --task=depth` | Actual Studio run for `depth`, `caption` or `generate`. |
 | `node tests/media-live.mjs --private --live --task=wan` | Actual video with `wan` or music with `ace`. |
 
 Repeat each model command with `--cached` after the successful initial run.
+Add `--drop-runtime-part` to the depth or caption command to abort the
+sixth request. The test requires a retry of that piece alone, exactly one
+request for every other piece and no full-file transfer.
 Allow around 20 GB of downloads per supported GPU machine. Check Studio
 output and the exported files, saved workflows, cache reuse and cross-origin
 request boundaries separately. Remove only the disposable models through

@@ -10,6 +10,64 @@ const blocked = { fetch: () => assert.fail('The beta was served without access')
 const request = (path, authorization, method = 'GET') =>
   new Request(new URL(path, origin), { method, headers: authorization ? { authorization } : {} })
 
+const tester = (username) =>
+  'Basic ' + Buffer.from(username + ':' + randomBytes(32).toString('base64url')).toString('base64')
+const record = (value) => ({
+  sha256: createHash('sha256').update(value).digest('hex'),
+  expiresAt: Date.now() + 60000,
+})
+
+test('each tester has independent access, expiry, rotation and revocation on every request', async () => {
+  const first = 'tester-abcdefgh12'
+  const second = 'tester-12345678'
+  const a = tester(first), b = tester(second)
+  const records = new Map([[first, record(a)], [second, record(b)]])
+  const app = { fetch: () => new Response('ok') }
+  const read = async (name) => records.get(name)
+  const get = async (value, code, path = '/app/') => {
+    const r = await respond(request(path, value), digest, code === 200 ? app : blocked, read)
+    assert.equal(r.status, code)
+    if (code === 401) {
+      assert.match(r.headers.get('www-authenticate'), /^Basic realm=/)
+      assert.equal(r.body, null)
+    }
+  }
+  await get(a, 200)
+  await get(b, 200)
+  await get(tester(first), 401)
+  await get(tester('tester-notregistered'), 401)
+  const next = tester(first)
+  records.set(first, record(next))
+  await get(a, 401)
+  await get(next, 200)
+  records.set(first, { revoked: true })
+  for (const path of ['/app/', '/studio/nodes.bin', '/assets/runtime.wasm.part/2']) {
+    await get(next, 401, path)
+    await get(b, 200, path)
+    await get(header, 200, path)
+  }
+  for (const change of [{expiresAt: Date.now()}, {expiresAt: 'never'}, {sha256: ''}, {revoked: true}]) {
+    records.set(second, { ...record(b), ...change })
+    await get(b, 401)
+  }
+})
+
+test('fail closed on storage outage, never read storage for unrelated requests or owner', async () => {
+  let calls = 0
+  const read = async () => { calls++; throw Error('internal storage error') }
+  for (const value of [undefined, tester('other'), tester('tester-../12345678'), 'Basic ' + 'x'.repeat(1000)]) {
+    assert.equal((await respond(request('/', value), digest, blocked, read)).status, 401)
+  }
+  assert.equal((await respond(request('/', header), digest, {fetch: () => new Response()}, read)).status, 200)
+  const good = tester('tester-abcdefgh12')
+  assert.equal((await respond(request('https://modiff-web-beta.netlify.app/', good), digest, blocked, read)).status, 401)
+  assert.equal(calls, 0)
+  const result = await respond(request('/', good), digest, blocked, read)
+  assert.equal(calls, 1)
+  assert.equal(result.status, 503)
+  assert.equal(result.body, null)
+})
+
 test('missing configuration, incorrect credentials and other origins fail closed', async () => {
   for (const value of [undefined, '', 'unconfigured', digest.slice(1)]) {
     assert.equal((await respond(request('/', header), value, blocked)).status, 503)

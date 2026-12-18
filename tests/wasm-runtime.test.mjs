@@ -1,0 +1,140 @@
+import assert from 'node:assert/strict'
+import { createHash } from 'node:crypto'
+import { readFileSync } from 'node:fs'
+import test from 'node:test'
+import { gzipSync } from 'node:zlib'
+import { hostedRuntime } from '../src/assist/wasm-runtime.ts'
+import { AssistError } from '../src/assist/protocol.ts'
+
+const binary = readFileSync('node_modules/onnxruntime-web/dist/ort-wasm-simd-threaded.wasm')
+const compressed = gzipSync(binary, { level: 9 })
+const size = 262144
+const count = Math.ceil(compressed.length / size)
+const url = new URL('https://modiff.sourav-das.in/assets/ort-wasm-simd-threaded-1234abcd.wasm')
+const digest = (body) => createHash('sha256').update(body).digest('hex')
+const piece = (index) => compressed.subarray(index * size, (index + 1) * size)
+const reply = (body, position, headers) =>
+  new Response(body, {
+    headers: {
+      'Content-Type': 'application/octet-stream',
+      'X-MoDiff-Part': position,
+      'X-MoDiff-SHA256': digest(body),
+      ...headers,
+    },
+  })
+
+function setup(t, serve) {
+  const prior = Object.getOwnPropertyDescriptor(globalThis, 'location')
+  Object.defineProperty(globalThis, 'location', { configurable: true, value: { origin: url.origin } })
+  t.after(() => {
+    if (prior) Object.defineProperty(globalThis, 'location', prior)
+    else delete globalThis.location
+  })
+  const calls = []
+  const progress = []
+  t.mock.method(globalThis, 'fetch', async (path, options) => {
+    const index = Number(path.split('/').at(-1))
+    calls.push({ path, index, options })
+    return serve(index, calls.length, options.signal) ?? reply(piece(index), index + '/' + count)
+  })
+  return {
+    calls,
+    progress,
+    run: (asset = url) => hostedRuntime(asset, (p) => progress.push(p)),
+  }
+}
+
+test('a dropped or truncated runtime fragment retries in place and only the pinned WASM reaches ORT', async (t) => {
+  const { calls, progress, run } = setup(t, (index, attempt) => {
+    if (attempt === 3) throw TypeError('disconnected')
+    if (attempt === 5) return reply(piece(index).subarray(0, size - 1), index + '/' + count)
+    if (attempt === 8) return reply(piece(index), index + '/' + count, { 'X-MoDiff-SHA256': 'f'.repeat(64) })
+  })
+  assert.deepEqual(Buffer.from(await run()), binary)
+  assert.deepEqual(
+    calls.map(({ index }) => index),
+    [0, 1, 2, 2, 3, 3, 4, 5, 5, ...Array.from({ length: count - 6 }, (_, i) => i + 6)],
+  )
+  assert.equal(progress.filter((p) => p.label.startsWith('Retrying')).length, 3)
+  for (const { path, index, options } of calls) {
+    assert.equal(path, url.href + '.part/' + index)
+    assert.equal(options.cache, 'no-store')
+    assert.equal(options.mode, 'same-origin')
+    assert.equal(options.redirect, 'error')
+    assert.equal(options.credentials, 'same-origin')
+    assert.equal(options.referrerPolicy, 'no-referrer')
+  }
+})
+
+test('stalled runtime attempts abort with a bounded deadline and no raw error detail', async (t) => {
+  const deadlines = []
+  const original = setTimeout
+  t.mock.method(globalThis, 'setTimeout', (fn, ms) => {
+    deadlines.push(ms)
+    return original(fn, 1)
+  })
+  const { calls, run } = setup(
+    t,
+    (_index, _attempt, signal) =>
+      new Promise((_, reject) => {
+        signal.addEventListener('abort', () => reject(new Error('sensitive detail')))
+      }),
+  )
+  await assert.rejects(
+    run(),
+    (error) =>
+      error instanceof AssistError && /interrupted/.test(error.message) && !error.message.includes('sensitive'),
+  )
+  assert.deepEqual(deadlines, [40000, 500, 40000, 1000, 40000])
+  assert.equal(calls.length, 3)
+})
+
+test('invalid, inconsistent or oversized part metadata and access denials never reach execution', async (t) => {
+  const replies = [
+    new Response(null, { status: 401 }),
+    new Response(null, { status: 403 }),
+    reply(piece(0), '1/15'),
+    reply(piece(0), '0/0'),
+    reply(piece(0), '0/33'),
+    reply(piece(0), '0/15', { 'Content-Type': 'text/html' }),
+    reply(piece(0), '0/15', { 'X-MoDiff-SHA256': '' }),
+    reply(Buffer.alloc(size + 1), '0/15'),
+    reply(piece(0), '0/15'),
+    reply(piece(1), '1/16'),
+  ]
+  const { calls, run } = setup(t, () => replies.shift())
+  for (let i = 0; i < 2; i++) await assert.rejects(run(), /beta access/)
+  for (let i = 0; i < 7; i++) await assert.rejects(run(), /verification/)
+  assert.deepEqual(
+    calls.map((c) => c.index),
+    [0, 0, 0, 0, 0, 0, 0, 0, 0, 1],
+  )
+})
+
+test('valid piece hashes cannot authorize different, corrupt or oversized executable bytes', async (t) => {
+  const replies = [
+    Buffer.from('invalid gzip data'),
+    gzipSync(Buffer.alloc(binary.length - 1)),
+    gzipSync(Buffer.alloc(binary.length)),
+    gzipSync(Buffer.alloc(binary.length + 1)),
+  ]
+  const { run } = setup(t, () => reply(replies.shift(), '0/1'))
+  for (let i = 0; i < 4; i++) await assert.rejects(run(), /verification/)
+})
+
+test('only the exact beta origin and packaged runtime path can request parts', async (t) => {
+  const { calls, run } = setup(t, () => {})
+  for (const asset of [
+    new URL(url.pathname, 'https://example.org'),
+    new URL('/app/', url),
+    new URL('?q=1', url),
+    new URL('#fragment', url),
+    new URL(url.pathname, 'https://user@modiff.sourav-das.in'),
+  ])
+    await assert.rejects(run(asset), /verification/)
+  for (const origin of ['https://modiff-web-beta.netlify.app', 'http://localhost:5173', 'http://127.0.0.1']) {
+    globalThis.location.origin = origin
+    assert.equal(await run(), undefined)
+  }
+  assert.equal(calls.length, 0)
+})
