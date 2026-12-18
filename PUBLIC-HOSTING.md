@@ -12,6 +12,8 @@ Both hosts serve the same numbered pieces and hash list for the compressed CPU r
 
 Static Spaces redirects larger binary files to its CDN. Only the Space package adds `https://*.cdn.hf.co` to its image policies and Studio catalog connections. Catalog files are checked against their packaged sizes and hashes before decompression. The runtime manifest stays on the original host. Numbered pieces and catalog files can follow anonymous redirects to the CDN on the Space. The audit checks the final bytes and recognizes only the reviewed Space creator and social preview additions to HTML.
 
+The Space host serves its own `robots.txt` with `Allow: /`. The live audit reports this exact override separately. The app pages keep their `noindex` tags. The public Hub listing is discoverable. Netlify serves the packaged crawler rules.
+
 ## Before a release
 
 Use Node 24 and sandboxed Chrome. Use a fresh output directory for each candidate. Verify the same manifest on all test machines.

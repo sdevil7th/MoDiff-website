@@ -20,7 +20,7 @@ if (!origin || extra.length || (option !== undefined && option !== '--all')) {
 const digest = (bytes) => createHash('sha256').update(bytes).digest('hex')
 const report = {
   origin, platform: process.platform, checked: 0, exact: 0, reviewedHtml: 0,
-  redirects: 0, cdnRedirects: 0, retries: 0, issues: [],
+  redirects: 0, cdnRedirects: 0, retries: 0, hostOverrides: [], issues: [],
 }
 const issue = (path, reason, details) => {
   report.issues.push({ path, reason, ...details })
@@ -178,6 +178,14 @@ async function run() {
         const hash = digest(bytes)
         if (hash !== file.sha256 || bytes.length !== file.bytes) {
           const details = { bytes: bytes.length, sha256: hash }
+          // Static Spaces reserves robots.txt. The app's noindex meta tags
+          // remain part of the byte-for-byte HTML check below.
+          if (space && route === '/robots.txt' && file.type === 'text/plain' &&
+              bytes.equals(Buffer.from('User-agent: *\nAllow: /\n')) &&
+              file.sha256 === digest(Buffer.from('User-agent: *\nDisallow: /\n'))) {
+            report.hostOverrides.push({ path: route, rule: 'Allow: /' })
+            return
+          }
           if (space && file.type === 'text/html') {
             if (reviewedSpaceHtml(bytes, file)) {
               report.reviewedHtml++
