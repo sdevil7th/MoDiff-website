@@ -1,32 +1,32 @@
-# MoDiff Web 0.4.0-beta.12
+# MoDiff Web 0.4.0-beta.13
 
 [Open Studio](https://modiff.sourav-das.in/app/) · [Try on Hugging Face Spaces](https://huggingface.co/spaces/sourav-das/MoDiff) · [Full-screen Space](https://sourav-das-modiff.static.hf.space/)
 
-Choose from 56 workflow starters. Five run in the public edition. The owner's private edition also supports two research-only editing workflows. Playground offers nine standalone tools, including some of the same models.
+Choose from 56 workflow starters. Five run in the public edition. Netlify and Hugging Face Spaces serve the same application build with [host-specific packaging](scripts/public-package.mjs). The local evaluation edition also supports two research-only editing workflows. Playground offers nine standalone tools, including some of the same models.
 
 No MoDiff account is required. The browser downloads models after you confirm and runs them on your device. The public catalog works without a Hugging Face token. See [optional model access](HUGGING-FACE-ACCESS.md) if a repository becomes gated. Stick with one site and browser profile to reuse downloaded models and drafts.
 
 Start with the [development checks](DEVELOPMENT.md), [starter coverage table](STUDIO-COVERAGE.md) and [packaged build results](INVITE.md). GPU tools are experimental. The two Qwen editing starters are restricted to private, non-commercial research or evaluation. Desktop MoDiff runs complete graphs.
 
-## Start locally
+## Run the public edition locally
 
 Use Git, Node 24, npm and a current desktop browser. The first build fetches pinned public source, npm dependencies and gallery images.
 
 ```sh
 npm ci --ignore-scripts
-npm run dev -- --port 5173 --strictPort
-```
-
-Open [local Studio](http://127.0.0.1:5173/app/). No sign-in is required. The default development edition includes the two private evaluation workflows. For the five-workflow edition and its isolated port, see [development checks](DEVELOPMENT.md).
-
-## Preview the five-workflow build
-
-```sh
 npm run build:invite
 npm run preview -- --port 4750 --strictPort
 ```
 
-Use `npm start` for the local seven-workflow owner build. For a release, run `npm run verify:invite`. That command preserves an audited copy in `output/releases/invite-<build hash>`. Build editions sequentially. Each build replaces `dist` and the generated Studio project. Always check the edition and digest before packaging.
+Open [local Studio](http://127.0.0.1:4750/app/). No sign-in is required. The build name `invite` selects the same five workflows as the public sites. In package.json, `private: true` prevents accidental publication to npm.
+
+## Develop locally
+
+```sh
+npm run dev -- --port 5173 --strictPort
+```
+
+[Development Studio](http://127.0.0.1:5173/app/) and `npm start` default to the seven-workflow evaluation edition. See [development checks](DEVELOPMENT.md) for the five-workflow dev server. For a release, run `npm run verify:invite`. That command preserves an audited copy in `output/releases/invite-<build hash>`. Build editions sequentially. Each build replaces `dist` and the generated Studio project. Always check the edition and digest before packaging.
 
 [Studio](http://127.0.0.1:4750/) opens first. Other entry points include [Playground](http://127.0.0.1:4750/playground/), [Models](http://127.0.0.1:4750/models/), [Library](http://127.0.0.1:4750/library/), [Examples](http://127.0.0.1:4750/examples/) and [desktop setup](http://127.0.0.1:4750/get-started/). Use `npm run dev` during development. Use loopback or HTTPS to enable browser security features. Opening index.html directly will fail.
 
@@ -45,6 +45,21 @@ Keep each draft in one browser tab. Another tab can overwrite your edits. Open *
 5. **Save** stores the draft and the browser choice stays on this device. After restarting, use **Open saved workflow → My workflows**. Pick any source PNGs again. Choose a desktop model after importing a draft on desktop.
 
 Browser runs require a recognized starter with its supported wiring and settings. The remaining 51 invite or 49 owner starters are editable for desktop execution. If you have an earlier beta open, save your draft and refresh. Older **Image to text** drafts with no Media Input keep their original structure. Start a new **Image to text** workflow and copy your question across to use a browser PNG. See the [Studio control audit](STUDIO-CONTROLS.md).
+
+For a faster video draft, enable **Fast video preview** in the Run dialog. Reusing similar steps can change motion and detail. The setting applies to one run, and the model download size stays the same.
+
+## Where downloaded models appear
+
+**Choose model → Downloaded** filters by the current task. For example, **Text to image** looks for Bonsai Image 2-bit. A cached video model will appear under **Text to video**. Open **Models** to check all browser downloads and partial transfers.
+
+Browser storage is scoped to the current site and browser profile. Netlify, Spaces and localhost have separate caches. Browsers may further partition storage when the Space is embedded. The site cannot automatically read a desktop Hugging Face cache. An identical model name also does not guarantee identical files.
+
+| Public starter | Files used in the browser |
+| --- | --- |
+| Text to image | [Bonsai Image 2-bit](src/generation/protocol.ts) and its packed components |
+| Text to video | [Wan 2.1](src/media/protocol.ts) with an FP16 transformer, a quantized GGUF text encoder and the shared Wan decoder |
+| Text to audio | [ACE-Step 1.5 XL Turbo](src/media/protocol.ts) uses the same weight files as the matching desktop revision |
+| Depth estimation and image to text | [Quantized ONNX files](src/assist/models.json) for Depth Anything and SmolVLM |
 
 ## Use Generate independently of Run
 
@@ -108,3 +123,7 @@ The [Studio build](scripts/studio/README.md) compiles a checked-out client revis
 `npm run verify` runs lint, unit and contract tests, the production build, the release audit, native starter checks and twelve browser suites. It requires Chrome. Set `PLAYWRIGHT_CHANNEL=msedge` to check Edge. Hardware, real model and desktop import tests are separate opt-ins. See the [beta plan](PLAN-BETA.md) and [verification procedure](VERIFICATION-BETA.md). The [0.3 results](VERIFICATION.md) describe an older build.
 
 CI checks the development server, both production editions, model access and the two [public deployment packages](PUBLIC-HOSTING.md). The build name `invite` selects the five-workflow edition and excludes the restricted research integrations. Keep caches, test profiles, credentials, model files, logs and receipts private. Desktop releases remain independent.
+
+## License
+
+MoDiff Web's original source code is available under the [Apache License, Version 2.0](LICENSE). The embedded client, third-party code, models and example media retain their respective licenses and notices. The source license grants no additional rights to model weights or gallery assets.
