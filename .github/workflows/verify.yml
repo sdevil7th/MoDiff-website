@@ -1,0 +1,34 @@
+name: Website checks
+on:
+  pull_request:
+  push:
+    branches: [main]
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24.12.0'
+          cache: npm
+      - run: npm ci --ignore-scripts
+      - run: node scripts/gallery.mjs --verify-source
+      - run: npm run verify
+      - run: node tests/dev-smoke.mjs
+      - run: node tests/studio-file-roundtrip.mjs
+      - run: node tests/studio-documents.mjs
+      - run: node tests/site-worker.mjs
+      - run: node tests/private-frame.mjs
+      - run: npm run verify:invite
+      - run: node tests/dev-smoke.mjs
+        env:
+          MODIFF_EDITION: invite
+      - run: node tests/studio-file-roundtrip.mjs
+      - run: node tests/studio-documents.mjs
+      - run: node tests/site-worker.mjs

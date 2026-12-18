@@ -1,0 +1,44 @@
+.beta-feedback {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 14px;
+  margin-top: 12px;
+}
+.beta-feedback .privacy,
+.beta-feedback .controls {
+  margin: 0;
+}
+.beta-feedback .option-label {
+  gap: 6px;
+  font-weight: 700;
+}
+.beta-feedback .option-label :is(select, textarea) {
+  padding: 9px 12px;
+  font-weight: 500;
+  resize: vertical;
+}
+.beta-feedback textarea::placeholder {
+  color: var(--muted);
+}
+.beta-feedback textarea[readonly] {
+  font-family: var(--mono);
+  max-height: 38dvh;
+}
+.beta-feedback [role='status'] {
+  min-height: 1.55em;
+  color: var(--soft);
+}
+.beta-feedback .controls > :first-child {
+  margin-right: auto;
+}
+@media (max-width: 450px) {
+  .beta-feedback .controls > * {
+    flex: 1 1 auto;
+  }
+  .beta-feedback .controls .gold {
+    flex-basis: 100%;
+  }
+  .beta-feedback .option-label :is(select, textarea) {
+    font-size: 16px;
+  }
+}

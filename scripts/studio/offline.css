@@ -1,0 +1,86 @@
+.website-node-tool {
+  color: #ffdb50;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 0 8px;
+  height: 30px;
+  background: #352f18;
+  border: 1px solid #776124;
+  border-radius: 6px;
+  cursor: pointer;
+  font-weight: 600;
+  font-size: 13px;
+}
+.website-node-tool:hover {
+  background: #574613;
+}
+.website-node-tool:focus-visible {
+  outline: 2px solid #ffdb50;
+}
+@media (max-width: 720px) {
+  .website-node-tool {
+    padding: 0 5px;
+  }
+  .website-node-tool span {
+    display: none;
+  }
+}
+#browser-editor-note {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  position: fixed;
+  right: min(3vw, 28px);
+  bottom: 24px;
+  z-index: 99999;
+  padding: 14px 18px;
+  width: min(94vw, 610px);
+  background: #132137;
+  color: #f8fafc;
+  border: 1px solid #506381;
+  border-radius: 10px;
+  font:
+    15px/1.4 'Source Sans Pro',
+    sans-serif;
+  box-shadow: 0 8px 24px #0005;
+  flex-wrap: wrap;
+}
+#browser-editor-note span {
+  flex: 1 1 230px;
+}
+#browser-editor-note button {
+  padding: 8px 12px;
+  border-radius: 5px;
+  color: #131923;
+  background: #ffce16;
+  font-weight: 600;
+  cursor: pointer;
+}
+#browser-editor-note button:last-child {
+  background: #23324a;
+  color: #e8eef9;
+}
+#browser-editor-note button:hover {
+  filter: brightness(1.15);
+}
+/* Disconnection is expected in the browser editor. Keep the native review
+   button and the individual issues accessible without a false failure state. */
+button[data-testid='studio-run-readiness'] {
+  border-color: var(--color-modiff-border, #3c4b5e);
+}
+button[data-testid='studio-run-readiness'] > * {
+  display: none;
+}
+button[data-testid='studio-run-readiness']::before {
+  content: 'Run on desktop · Review requirements';
+  font-weight: 500;
+}
+@media (max-width: 600px) {
+  #browser-editor-note {
+    bottom: 10px;
+    padding: 10px;
+    gap: 8px;
+    font-size: 13px;
+  }
+}

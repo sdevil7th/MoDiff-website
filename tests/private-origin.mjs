@@ -1,0 +1,155 @@
+// The private runner supplies one origin and an existing service credential through a pipe.
+// Never share this credential with the app, a redirect, a model host or a desktop server.
+import assert from 'node:assert/strict'
+import { createHash } from 'node:crypto'
+import { readFileSync } from 'node:fs'
+import { mkdir, readFile, writeFile } from 'node:fs/promises'
+import { buildId } from './browser-options.mjs'
+import { pageHeaders, studioHeaders } from '../scripts/headers.ts'
+
+export function policyFailures(path, headers) {
+  const expected = path.startsWith('/studio/') ? studioHeaders : pageHeaders
+  return Object.keys(expected).filter((name) => headers.get(name) !== expected[name])
+}
+
+const enabled = process.argv.includes('--private')
+const config = enabled ? JSON.parse(readFileSync(0, 'utf8')) : {}
+export const hosted = config.origin
+if (enabled) {
+  assert.equal(new URL(hosted).origin, hosted)
+  assert.match(hosted, /^https:\/\/[a-z0-9.-]+\.chatgpt\.site$/)
+  assert(typeof config.token === 'string' && config.token.length > 20)
+}
+const headers = () => ({ 'OAI-Sites-Authorization': 'Bearer ' + config.token })
+export const digest = (bytes) => createHash('sha256').update(bytes).digest('hex')
+
+// Cloudflare adds a per-request JavaScript challenge to HTML. Accept only that
+// single insertion before </body>, and compare every remaining byte locally.
+export function applicationBody(bytes) {
+  const html = bytes.toString('utf8')
+  const match = html.match(
+    /<script>\(function\(\)\{function c\(\)\{(?:(?!<\/script>)[\s\S])*?window\.__CF\$cv\$params=(?:(?!<\/script>)[\s\S])*?<\/script>(?=<\/body>)/,
+  )
+  if (!match || !match[0].includes('/cdn-cgi/challenge-platform/') || match[0].length > 2000) return bytes
+  return Buffer.from(html.replace(match[0], ''))
+}
+
+export const blockedInline = (message) =>
+  hosted && /Executing inline script violates the following Content Security Policy directive/.test(message)
+
+export async function privateGet(path, auth = true) {
+  const url = new URL(path, hosted)
+  assert.equal(url.origin, hosted)
+  return fetch(url, { redirect: 'manual', headers: auth ? headers() : {}, signal: AbortSignal.timeout(75000) })
+}
+
+export async function protect(context, name) {
+  if (!hosted) return
+  const errors = [],
+    measurements = []
+  let requests = 0,
+    downloaded = 0
+  const report = { build: buildId(), origin: hosted, name, platform: process.platform, errors }
+  context.on('console', (message) => {
+    if (blockedInline(message.text())) report.blockedInline = (report.blockedInline ?? 0) + 1
+  })
+  const output = 'output/private'
+  await mkdir(output, { recursive: true })
+  const save = () =>
+    writeFile(output + '/' + name + '.json', JSON.stringify({ ...report, requests, downloaded }, null, 2))
+  const measure = async (request) => {
+    const response = await request.response()
+    if (request.method() !== 'GET' || ![200, 206].includes(response?.status())) return
+    const size = await request.sizes()
+    if (size.responseBodySize > 0) downloaded += size.responseBodySize
+  }
+  context.on('requestfinished', (request) => {
+    const url = new URL(request.url())
+    if (url.hostname === 'huggingface.co' || url.hostname.endsWith('.hf.co')) {
+      requests++
+      measurements.push(
+        measure(request).catch(() => {
+          report.unmeasured = (report.unmeasured || 0) + 1
+        }),
+      )
+    }
+  })
+  await context.route(hosted + '/**', async (route) => {
+    const req = route.request()
+    const url = new URL(req.url())
+    if (url.origin !== hosted || req.method() !== 'GET') {
+      errors.push('Unexpected request')
+      return route.abort()
+    }
+    try {
+      const response = await route.fetch({ headers: headers(), maxRedirects: 0, timeout: 75000 })
+      await route.fulfill({ response })
+      await response.dispose()
+    } catch {
+      if (context.pages().length) errors.push('Request interrupted ' + url.pathname)
+      await route.abort().catch(() => {})
+    }
+  })
+  const inspect = async () => {
+    const page = await context.newPage()
+    try {
+      const r = await page.goto(hosted + '/robots.txt', { timeout: 75000 })
+      assert.equal(r?.status(), 200)
+      assert.equal(page.url(), hosted + '/robots.txt')
+      assert.equal(digest(await r.body()), digest(await readFile('dist/robots.txt')))
+      return await page.evaluate(async () => ({
+        secure: isSecureContext,
+        caches: await caches.keys(),
+        databases: (await indexedDB.databases()).map((d) => d.name),
+        storage: Object.keys(localStorage).length,
+      }))
+    } finally {
+      await page.close()
+    }
+  }
+  report.before = await inspect()
+  assert(report.before.secure)
+  const mediaMode =
+    name === 'media-ace-repair'
+      ? 'repair'
+      : name.match(/^media-(?:wan|ace|qwen|multi)-(cold|resume|cached|new-cached|blocked|shared|upgrade)$/)?.[1]
+  const continuing = name === 'choose-generate-resume' || (mediaMode && !['cold', 'blocked'].includes(mediaMode))
+  if (
+    !continuing &&
+    name !== 'vision-cached' &&
+    !/^choose-(?:generate|depth|caption)-(?:new-)?cached$/.test(name)
+  ) {
+    assert.deepEqual(report.before.caches, [])
+    assert.deepEqual(report.before.databases, [])
+    assert.equal(report.before.storage, 0)
+  }
+  await save()
+  return async () => {
+    report.after = await inspect()
+    await Promise.all(measurements)
+    await save()
+    if (continuing) {
+      // GPU workers can check remote headers. media-live accounts for body
+      // bytes separately and requires cached runs to reuse existing weights.
+      assert(!report.unmeasured)
+    } else if (
+      mediaMode === 'cold' ||
+      [
+        'generation',
+        'upscale',
+        'tools',
+        'vision',
+        'cancel',
+        'choose-generate',
+        'choose-depth',
+        'choose-stop',
+        'choose-caption',
+        'choose-caption-stop',
+        'studio-shared',
+      ].includes(name)
+    ) {
+      assert(requests > 0 && downloaded > 0, 'No successful model downloads measured')
+    } else if (!/^choose-generate-(?:new-)?cached$/.test(name)) assert.equal(requests, 0)
+    assert.deepEqual(errors, [])
+  }
+}

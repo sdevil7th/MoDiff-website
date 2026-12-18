@@ -1,0 +1,103 @@
+{
+  "depth": {
+    "name": "Depth Anything V2 Small",
+    "id": "onnx-community/depth-anything-v2-small",
+    "revision": "4472b7362082ad9968fee890ca0f1e5aca36b93d",
+    "license": "Apache-2.0",
+    "sizeBytes": 27259300,
+    "sha256": {
+      "config.json": "3aee5b9bc4f711ee885c2526d871f0c8c6c8c4b26b8e04253d0167f6a83264f5",
+      "onnx/model_quantized.onnx": "fcf51f1b230362b28690bb9d1809bf0431f29cad20534e3f589bd7285547f20d",
+      "preprocessor_config.json": "03576db3c13dd0471fdf5f5e1428befcb95de063fe699879150b293dc9e0a2c6"
+    }
+  },
+  "caption": {
+    "name": "SmolVLM 256M Instruct",
+    "id": "HuggingFaceTB/SmolVLM-256M-Instruct",
+    "revision": "d039ab0d4b9311b617e8ffec1d06c8464364aeb3",
+    "license": "Apache-2.0",
+    "sizeBytes": 263440588,
+    "sha256": {
+      "chat_template.json": "12462caec000542ca1bb73cd0ba25aaf320d90335fc46731fa6a8355ea34bd26",
+      "config.json": "b70fb4bfde88df9eeebc9d8ff523733b8bf70d6c9b06c610325960e06ae9db52",
+      "generation_config.json": "067a2a54e5f87162ecac6e0e911cc4665fc8f7f3324794ecbac0f76badb56636",
+      "onnx/decoder_model_merged_quantized.onnx": "33f14f3bca52699d733d86fcc9c5a0ec6f57afffa1dc9596abde53cde9df81aa",
+      "onnx/embed_tokens_quantized.onnx": "4b919b829fe2bf225e42431230c56891116f0149e5170e36c99bcc0cfae0d2ef",
+      "onnx/vision_encoder_quantized.onnx": "f82adc84246fbfe8651038470166385452682cc889538f5106544e622e5f1595",
+      "preprocessor_config.json": "6cb6e36d6fcb88ca1502c4a26750715dc3e7dedddc9a8f17b27d8d167d1457e7",
+      "processor_config.json": "e7bff42da73ae9eec9042ef20e066e11f1ee20f025358ff79131e3c0fb549b46",
+      "tokenizer.json": "5ece781dc8d2b2f3e2f289ca0ae50b17cfc27dd27bfe7971bb8241e0b964331a",
+      "tokenizer_config.json": "8a68fb58021bc3df79d70f3d5fa79d2e709083872be1f6965cc9bcd12f3ba66a"
+    }
+  },
+  "suggest": {
+    "name": "SmolLM2 135M Instruct",
+    "id": "HuggingFaceTB/SmolLM2-135M-Instruct",
+    "revision": "12fd25f77366fa6b3b4b768ec3050bf629380bac",
+    "license": "Apache-2.0",
+    "sizeBytes": 139257294,
+    "sha256": {
+      "config.json": "8eb740e8bbe4cff95ea7b4588d17a2432deb16e8075bc5828ff7ba9be94d982a",
+      "generation_config.json": "87b916edaaab66b3899b9d0dd0752727dff6666686da0504d89ae0a6e055a013",
+      "onnx/model_quantized.onnx": "ecc1a19eece6494e2963cf74f78ace35916e8d0b803168ddd41db00979f18e39",
+      "tokenizer.json": "9ca9acddb6525a194ec8ac7a87f24fbba7232a9a15ffa1af0c1224fcd888e47c",
+      "tokenizer_config.json": "4ec77d44f62efeb38d7e044a1db318f6a939438425312dfa333b8382dbad98df"
+    }
+  },
+  "transcribe": {
+    "name": "Whisper Tiny",
+    "id": "Xenova/whisper-tiny",
+    "revision": "5332fcc35e32a33b86612b9a57a89be7906102b1",
+    "license": "Apache-2.0",
+    "sizeBytes": 43622127,
+    "sha256": {
+      "config.json": "2b2e4e519084e0ea028b19b153f95202735a971870d6844aa26e559edd292e94",
+      "generation_config.json": "68ac791fcb4999461a313472125042934656240ba1cba7d1c2627fcbb19ac24c",
+      "onnx/decoder_model_merged_quantized.onnx": "6c0c125986b007d2e3734bec84c18bda0152071b90b87fadac6d7764499927a0",
+      "onnx/encoder_model_quantized.onnx": "fd9d995b9dcb0520f0dbf6cf68651af639fc385f594d9d876e69ca2802dc438e",
+      "preprocessor_config.json": "a6a76d28c93edb273669eb9e0b0636a2bddbb1272c3261e47b7ca6dfdbac1b8d",
+      "tokenizer.json": "27fc476bfe7f17299480be2273fc0608e4d5a99aba2ab5dec5374b4482d1a566",
+      "tokenizer_config.json": "2a4c4281cf9f51ac6ccc406fdc711a087afe6530f671fa7b80953edc498275ce"
+    }
+  },
+  "segment": {
+    "name": "Open Remove Background",
+    "id": "onnx-community/ormbg-ONNX",
+    "revision": "034e2d884afbab897e10e78fc5bb566b29533fd6",
+    "license": "Apache-2.0",
+    "sizeBytes": 44315515,
+    "sha256": {
+      "config.json": "d0b94ab052ace79177085c66a00a3f014a973edb09999cb0108bb01e65ded060",
+      "onnx/model_quantized.onnx": "ffbcae62a7b675d616e64cb392ee028786c4cf74f83596590fba13733ef00171",
+      "preprocessor_config.json": "ed502c6ea29c5fb8aafdafdc5bcf1657dfca09888ff753e5c358672ebcfd448d"
+    }
+  },
+  "detect": {
+    "name": "YOLOS Tiny",
+    "id": "Xenova/yolos-tiny",
+    "revision": "4c9a10a995f309a4183e74e0f5e9963418e7462d",
+    "license": "Apache-2.0",
+    "sizeBytes": 9665750,
+    "sha256": {
+      "config.json": "ce8640ba6bd97a7b36ccf2d0dba9a6ac233211e2dc0c5dc4c63d922e80338c08",
+      "onnx/model_quantized.onnx": "82b5c1de8aaaffd763c67d67b09b742a1c53628acfee3077af3fa59233e86b6b",
+      "preprocessor_config.json": "b010730968cdbccf8767b61b0a8e903396d831fd97f3c44cc9f0c0437deb7b7f"
+    }
+  },
+  "ocr": {
+    "name": "TrOCR Small Handwritten",
+    "id": "Xenova/trocr-small-handwritten",
+    "revision": "02bea33ca09a70e2e2d91140a7e6e1a729606a5b",
+    "license": "MIT",
+    "sizeBytes": 68110918,
+    "sha256": {
+      "config.json": "ab388d889bdead2a554fc77ae4899caabdb279318e660b457afd29394e8ee43d",
+      "generation_config.json": "cce308da91e0d656e07404c70d4b9c9f5839d426f679eff6fda6dcc0e727e3b6",
+      "onnx/decoder_model_merged_quantized.onnx": "51076aa396ab5939c4668db9de901ad51765094b4c05c4c8c1f8ae2012ba1e08",
+      "onnx/encoder_model_quantized.onnx": "2f29edbd925f8a49c9c7d1349895f960cf09d2efdc76fe23f957048d476e0d03",
+      "preprocessor_config.json": "70da3434c33eedb3b56caf4067851741dfeed02f67576dcc3c6407c2533bfaf0",
+      "tokenizer.json": "68bcb5468c854362a615f3d2ff6a5e4091a85f4c8198993ed9a30afe0b143737",
+      "tokenizer_config.json": "ce50304582ca15b925982e96dfe56548ddbaba89b584e73176d6bb3a5a0b4713"
+    }
+  }
+}

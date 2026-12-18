@@ -1,0 +1,132 @@
+{
+  "dataset": "sourav-das/modiff-template-gallery",
+  "revision": "2665007be6e2f914d83b94655acf1ecf1f5cd792",
+  "assetSetId": "sha256:canonical-json:68708c198984c9a2b89ec128b109df1acff9a13656c31d4a6ead1d1e80c2dc61",
+  "inventory": {
+    "size": 417424,
+    "sha256": "5c5f84c1f14a66d5cb420a6d673e91b38a7bdd8ee956e919f08516cde911bfba"
+  },
+  "rights": {
+    "size": 2099150,
+    "sha256": "477f632f01ea5d3131ea835d05f8536f8f23e4660082d1cca8ab2c1023c22f94"
+  },
+  "assets": [
+    {
+      "id": "pine-lake",
+      "path": "template-gallery/showcases/flux3-pine-lake-mountains-pup.v1.webp",
+      "size": 3179406,
+      "sha256": "5557814b5aec0f1a0992a78471e4b36ed3a99ec65832916c54a246983e03d73b",
+      "publishDecision": "approved",
+      "reviewedAt": "2026-11-12",
+      "assetLicense": "Apache-2.0",
+      "requiredAttribution": [],
+      "modelTerms": [
+        "black-forest-labs/flux-3-image-klein@8454017f9ebaada30c998fccd9f67a80c7580f68: Apache-2.0",
+        "black-forest-labs/flux-3-image-klein-pup@3f3edb52b2c55de0d49feab28598b68f7f8e4830: Apache-2.0"
+      ]
+    },
+    {
+      "id": "kolkata",
+      "path": "template-gallery/showcases/flux3-kolkata-bride.v1.webp",
+      "size": 2565954,
+      "sha256": "1172abd0f44a2031c6d75e7a48459c84c31ec019a082920f180db5417cdd0467",
+      "publishDecision": "approved",
+      "reviewedAt": "2026-11-12",
+      "assetLicense": "Apache-2.0",
+      "requiredAttribution": [],
+      "modelTerms": [
+        "black-forest-labs/flux-3-image-klein@8454017f9ebaada30c998fccd9f67a80c7580f68: Apache-2.0"
+      ]
+    },
+    {
+      "id": "bookshop",
+      "path": "template-gallery/bookshop_at_blue_hour.webp",
+      "size": 569776,
+      "sha256": "ff045be510a0e88cbab69bbe8c3794dd26bd19036bdec26a63a5b6ea5a11bc66",
+      "publishDecision": "approved",
+      "reviewedAt": "2026-11-25",
+      "assetLicense": "Apache-2.0",
+      "requiredAttribution": [
+        "baidu/ERNIE-Image-Turbo@bc68c81e2a1730a394d5fc9fae70713dee940140 https://huggingface.co/baidu/ERNIE-Image-Turbo/tree/bc68c81e2a1730a394d5fc9fae70713dee940140"
+      ],
+      "modelTerms": [
+        "apache-2.0. https://huggingface.co/baidu/ERNIE-Image-Turbo/tree/bc68c81e2a1730a394d5fc9fae70713dee940140"
+      ]
+    },
+    {
+      "id": "blue-glass",
+      "path": "template-gallery/flux2_klein_text_to_image.webp",
+      "size": 306886,
+      "sha256": "ddc5451ddc7987cb86fcefe2ce0ed6a590089679790585a4b5a7ff425b74ba19",
+      "publishDecision": "approved",
+      "reviewedAt": "2026-11-10",
+      "assetLicense": "Apache-2.0",
+      "requiredAttribution": [],
+      "modelTerms": [
+        "black-forest-labs/FLUX.2-klein-4B: Apache-2.0; https://huggingface.co/black-forest-labs/FLUX.2-klein-4B/tree/e7b7dc27f91deacad38e78976d1f2b499d76a294"
+      ]
+    },
+    {
+      "id": "fox",
+      "path": "template-gallery/flux3_klein_base_fp8r512_lora_style.webp",
+      "size": 152854,
+      "sha256": "9f5bc117a70a66bfae603ab5add47f69bd73349b5268f2c7307462232ef2d5c6",
+      "publishDecision": "approved",
+      "reviewedAt": "2026-10-31",
+      "assetLicense": "CC-BY-4.0",
+      "requiredAttribution": [
+        "sourav-das"
+      ],
+      "modelTerms": [
+        "black-forest-labs/flux-3-image-klein-base@1469d27cfb9bb1bd81d3a93f5a023b39dbf136e4: FLUX Kommunity License v1.0; maintainer selected non-commercial model use only. No commercial eligibility attestation or model weight redistribution.",
+        "pjecuacion/flux3-klein-mnt-oil-monet-lora@0d94b6a4601892499defd8c5d89c24f78e78043b: FLUX Kommunity License v1.0; maintainer selected non-commercial model use only. No commercial eligibility attestation or model weight redistribution.",
+        "Adapter training-rights provenance is the source author’s statement, not independent verification."
+      ]
+    },
+    {
+      "id": "tideline",
+      "path": "template-gallery/qwen_low_vram_poster_layout.webp",
+      "size": 262908,
+      "sha256": "65721301c3819ef40a48281f42c2f56c8ba129bb23545b3f20958d784be13e34",
+      "publishDecision": "approved",
+      "reviewedAt": "2026-11-10",
+      "assetLicense": "Apache-2.0",
+      "requiredAttribution": [],
+      "modelTerms": [
+        "Qwen/Qwen-Image-2512: Apache-2.0; https://huggingface.co/Qwen/Qwen-Image-2512/tree/25468b98e3276ca6700de15c6628e51b7de54a26"
+      ]
+    },
+    {
+      "id": "salt-marsh",
+      "path": "template-gallery/salt_marsh_from_above.webp",
+      "size": 542348,
+      "sha256": "6447268a9bef5f8a4503d73760f91e8d930e9ce620880e958f461d7d6539f27c",
+      "publishDecision": "approved",
+      "reviewedAt": "2026-11-25",
+      "assetLicense": "Apache-2.0",
+      "requiredAttribution": [
+        "fal/AuraFlow-v0.3@2cd8588f04c886002be4571697d84654a50e3af3 https://huggingface.co/fal/AuraFlow-v0.3/tree/2cd8588f04c886002be4571697d84654a50e3af3"
+      ],
+      "modelTerms": [
+        "apache-2.0. https://huggingface.co/fal/AuraFlow-v0.3/tree/2cd8588f04c886002be4571697d84654a50e3af3"
+      ]
+    },
+    {
+      "id": "orbit",
+      "path": "template-gallery/flux3_klein_fp8r512_lora_style.webp",
+      "size": 95654,
+      "sha256": "59ddede1547b6e0e6958b0327a77c8e253cdd654e61aada584e1619aba7b8c54",
+      "publishDecision": "approved",
+      "reviewedAt": "2026-10-31",
+      "assetLicense": "CC-BY-4.0",
+      "requiredAttribution": [
+        "sourav-das"
+      ],
+      "modelTerms": [
+        "black-forest-labs/flux-3-image-klein@8454017f9ebaada30c998fccd9f67a80c7580f68: FLUX Kommunity License v1.0; maintainer selected non-commercial model use only. No commercial eligibility attestation or model weight redistribution.",
+        "kocabiyik/nsc7-style-lora@9b998d3bdc3b4aeb2113ab4e8cbd9fe2ebfa1cae: FLUX Kommunity License v1.0; maintainer selected non-commercial model use only. No commercial eligibility attestation or model weight redistribution.",
+        "Adapter training-rights provenance is the source author’s statement, not independent verification."
+      ]
+    }
+  ]
+}
