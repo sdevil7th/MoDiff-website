@@ -42,7 +42,7 @@ export function BetaFeedback({ close }: { close: () => void }) {
         <p className="privacy">
           <LockKeyhole aria-hidden="true" />
           {review
-            ? 'Check the text, then share it with your beta organizer yourself. Closing clears this draft.'
+            ? 'Review the text before you share it. Closing clears this draft.'
             : 'Nothing is sent automatically. Leave out private prompts, file paths and access keys.'}
         </p>
         {review ? (

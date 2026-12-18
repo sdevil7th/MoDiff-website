@@ -8,7 +8,7 @@ import { basename, join, relative, resolve } from 'node:path'
 import { chromium } from 'playwright'
 import { preview } from 'vite'
 import { browserOptions, buildId } from './browser-options.mjs'
-import { digest, hosted, privateBrowser, protect } from './private-origin.mjs'
+import { digest, hosted, privateBrowser, protect, publicTarget } from './private-origin.mjs'
 import { MODEL } from '../src/generation/protocol.ts'
 import { ASSIST_MODELS, cachedFiles, cacheName } from '../src/assist/protocol.ts'
 import { beta8Build, betaOrigin, inviteOrigin } from './media-evidence.mjs'
@@ -38,7 +38,7 @@ const depth = task === 'depth'
 const caption = task === 'caption'
 const cpu = depth || caption
 const dropPart = process.argv.includes('--drop-runtime-part')
-const runtimeTest = hosted === 'https://modiff.sourav-das.in' && cpu
+const runtimeTest = (publicTarget || hosted === 'https://modiff.sourav-das.in') && cpu
 assert(!dropPart || runtimeTest, 'Runtime fault injection is only for protected Transformers.js tests')
 const interrupt = process.argv.includes('--interrupt')
 assert(!interrupt || (cpu && !cached))
@@ -152,9 +152,13 @@ try {
   if (runtimeTest) {
     const runtime = { requests: [], dropped: false, completeFile: 0 }
     report.runtime = runtime
-    await ctx.route(/^https:\/\/modiff\.sourav-das\.in\/assets\/[^/]+\.wasm(?:\.part\/.*)?$/, async (route) => {
+    await ctx.route((url) => url.origin === hosted && /^\/assets\/[^/]+\.wasm(?:\.part\/.*)?$/.test(url.pathname), async (route) => {
       const path = new URL(route.request().url()).pathname
       if (!consent) errors.push('Runtime requested before consent')
+      if (path.endsWith('.wasm.part/manifest.json')) {
+        report.runtimeManifests = (report.runtimeManifests || 0) + 1
+        return route.fallback()
+      }
       const index = /\.wasm\.part\/(\d+)$/.exec(path)?.[1]
       if (!index) runtime.completeFile++
       else runtime.requests.push(Number(index))
@@ -538,6 +542,7 @@ try {
   await Promise.all(measurements)
   await finish?.()
   if (runtimeTest && !interrupt) {
+    if (publicTarget) assert.equal(report.runtimeManifests, 1)
     const expected = Array.from({ length: 15 }, (_, i) => i)
     if (dropPart) expected.splice(5, 0, 5)
     assert.deepEqual(report.runtime, { requests: expected, dropped: dropPart, completeFile: 0 })

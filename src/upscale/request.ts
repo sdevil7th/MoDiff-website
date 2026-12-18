@@ -1,8 +1,10 @@
+import { hubAccess } from '../hub-access.ts'
 import { configFiles, weights, vae } from './protocol.ts'
 
 const permitted = new Set([weights, vae, ...configFiles])
 /** The Modular API does not expose fetch. Scope this guard to its one-shot worker. */
 export function guardedFetch(signal: AbortSignal, network: typeof fetch): typeof fetch {
+  const access = hubAccess()
   const redirects = new Set<string>()
   return async (input, init = {}) => {
     const url = new URL(input instanceof Request ? input.url : input)
@@ -23,7 +25,7 @@ export function guardedFetch(signal: AbortSignal, network: typeof fetch): typeof
     for (let attempt = 0; ; attempt++) {
       request.signal?.throwIfAborted()
       try {
-        const res = await network(input, request)
+        const res = await access.request(network, input, request)
         if (res.redirected) {
           const final = new URL(res.url)
           if (

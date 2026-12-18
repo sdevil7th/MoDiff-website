@@ -1,3 +1,4 @@
+import { closeHubDialogs, hubDialog } from '../hub-dialog.ts'
 import type { Command, GenerationProgress, Reply } from './protocol.ts'
 import { GpuFailure, type DeviceCheck, workerFault } from './device.ts'
 import { isOutputSize } from './protocol.ts'
@@ -57,6 +58,7 @@ let clearing = false
 
 function close(s: Session) {
   if (session === s) session = undefined
+  closeHubDialogs(s.worker)
   s.worker.terminate()
   s.stopped?.()
 }
@@ -68,7 +70,9 @@ function open(): Session {
     s.call?.fail(error)
     close(s)
   }
-  worker.onmessage = ({ data }: MessageEvent<Reply>) => {
+  worker.onmessage = (event: MessageEvent<Reply>) => {
+    if (hubDialog(worker, event)) return
+    const { data } = event
     switch (data.type) {
       case 'progress':
         s.call?.progress?.(data.progress)

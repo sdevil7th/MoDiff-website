@@ -86,6 +86,8 @@ try {
     .evaluateAll((els) => els.map((el) => el.dataset.testid.slice('workflow-task-'.length)).sort())
   assert.deepEqual(tasks, allowed)
   assert.equal(await page.locator('meta[name="modiff-edition"]').getAttribute('content'), 'invite')
+  assert.doesNotMatch(await page.locator('body').innerText(), /invite beta|sign in required/i)
+  assert.match(await page.locator('body').innerText(), /Web beta/i)
   await snap('starters')
   await button(frame, 'Browser models').click()
   await page.waitForURL(origin + '/models/')

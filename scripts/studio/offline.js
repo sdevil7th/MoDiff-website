@@ -4,6 +4,26 @@
  */
 ;(() => {
   'use strict'
+  // Studio is the inner frame. Only the same-origin shell may embed it in
+  // a Static Space, with the optional Hub wrapper checked by allowSpaceShell.
+  if (
+    (location.origin === 'https://sourav-das-modiff.static.hf.space' || location.origin === 'http://127.0.0.1:4963') &&
+    self !== top
+  ) {
+    let trusted = false
+    try {
+      const chain = location.ancestorOrigins
+      trusted = parent.location.origin === location.origin &&
+        (parent === top || (chain?.length === 2 && chain[1] === 'https://huggingface.co'))
+    } catch {
+      // A cross-origin parent is never the MoDiff shell.
+    }
+    if (!trusted) {
+      document.documentElement.dataset.frameBlocked = ''
+      window.stop()
+      return
+    }
+  }
   const readAsset = window.fetch.bind(window)
   const base = new URL('/studio/', location.origin)
   const reply = (data, status = 200) => Response.json(data, { status })

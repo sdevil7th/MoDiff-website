@@ -44,7 +44,21 @@ function session() {
     throw Error('Invalid private test session')
   }
 }
-const config = process.argv.includes('--private') ? session() : {}
+// Public checks may never accept a session, follow a caller-supplied origin or
+// put an authorization header on a browser or Hub request.
+const targets = {
+  netlify: 'https://modiff.sourav-das.in',
+  space: 'https://sourav-das-modiff.static.hf.space',
+  'local-netlify': 'http://127.0.0.1:4962',
+  'local-space': 'http://127.0.0.1:4963',
+}
+const selected = process.argv.filter((arg) => arg.startsWith('--public='))
+export const publicTarget = selected[0]?.slice(9)
+if (selected.length) {
+  assert(selected.length === 1 && Object.hasOwn(targets, publicTarget))
+  assert(!process.argv.includes('--private') && !process.argv.some((arg) => arg.startsWith('--dev=')))
+}
+const config = publicTarget ? { origin: targets[publicTarget] } : process.argv.includes('--private') ? session() : {}
 export const hosted = config.origin
 // Start a clean browser context and let Chromium handle the origin-scoped
 // challenge. The application has no access to the credentials.
@@ -83,6 +97,17 @@ export async function protect(context, name) {
   let requests = 0,
     downloaded = 0
   const report = { build: buildId(), origin: hosted, name, platform: process.platform, errors }
+  if (publicTarget) {
+    context.on('request', (req) => {
+      if (req.headers().authorization || req.headers()['oai-sites-authorization'])
+        errors.push('A public run tried to send credentials')
+    })
+    context.on('response', (response) => {
+      if (URL.parse(response.url())?.origin === hosted &&
+          (response.status() === 401 || response.headers()['www-authenticate']))
+        errors.push('Unexpected website authentication challenge')
+    })
+  }
   context.on('console', (message) => {
     if (blockedInline(message.text())) report.blockedInline = (report.blockedInline ?? 0) + 1
   })
@@ -114,7 +139,7 @@ export async function protect(context, name) {
       errors.push('Unexpected request')
       return route.abort()
     }
-    if (hosted === netlify) return route.continue()
+    if (publicTarget || hosted === netlify) return route.continue()
     try {
       const response = await route.fetch({ headers: config.headers, maxRedirects: 0, timeout: 75000 })
       await route.fulfill({ response })

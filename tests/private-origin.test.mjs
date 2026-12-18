@@ -11,6 +11,26 @@ const origin = 'https://modiff.sourav-das.in'
 const password = randomBytes(32).toString('base64url')
 const basic = { origin, username: 'modiff', password }
 const legacy = { origin: 'https://example.chatgpt.site', token: randomBytes(32).toString('hex') }
+test('public runners cannot consume credentials or accept arbitrary origins', () => {
+  const invoke = (...args) => spawnSync(process.execPath, [
+    '--input-type=module', '-e', `
+      import assert from 'node:assert/strict'
+      const { hosted, privateBrowser, privateGet } = await import('./tests/private-origin.mjs')
+      assert.equal(hosted, 'https://sourav-das-modiff.static.hf.space')
+      assert.deepEqual(privateBrowser, {})
+      globalThis.fetch = async (url, options) => {
+        assert.equal(url.origin, hosted)
+        assert.deepEqual([...new Headers(options.headers).keys()], [])
+        return new Response()
+      }
+      await privateGet('/app/')
+    `, '--', ...args,
+  ], {input: JSON.stringify(basic)})
+  assert.equal(invoke('--public=space').status, 0)
+  for (const arg of ['--private', '--dev=invite', '--public=space', '--public=other'])
+    assert.notEqual(invoke('--public=space', arg).status, 0)
+  assert.notEqual(invoke('--public=__proto__').status, 0)
+})
 function invoke(input, program = '') {
   const child = spawnSync(
     process.execPath,

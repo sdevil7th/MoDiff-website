@@ -15,7 +15,7 @@ import { browserOptions, buildId } from './browser-options.mjs'
 import { dev, checkSocket } from './dev-server.mjs'
 import { gpuRecovery } from './media-recovery.mjs'
 import { formatStorage } from '../src/model-storage.ts'
-import { digest, hosted, privateBrowser, protect } from './private-origin.mjs'
+import { digest, hosted, privateBrowser, protect, publicTarget } from './private-origin.mjs'
 import {
   aceRepairBudget,
   beta7AceFailure,
@@ -47,7 +47,7 @@ const upgrade = args.includes('--upgrade')
 const repair = args.includes('--repair')
 const blocked = args.includes('--blocked')
 const reviewOnly = args.includes('--review-only')
-assert(!reviewOnly || !hosted, 'Review-only is a local UI probe')
+assert(!reviewOnly || !hosted || publicTarget, 'No private sessions in review-only checks')
 const reopen = cached && !fresh
 const mode = blocked
   ? 'blocked'
@@ -72,6 +72,7 @@ const allowed = [
   ...(dev ? ['--dev=' + dev.edition] : []),
   '--live',
   '--private',
+  ...(publicTarget ? ['--public=' + publicTarget] : []),
   '--task=' + task,
   '--cached',
   '--new-draft',

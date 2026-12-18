@@ -1,3 +1,4 @@
+import { hubAccess, HubAccessError } from '../hub-access.ts'
 import {
   ASSIST_MODELS,
   AssistError,
@@ -148,6 +149,7 @@ function backoff(delay: number, signal?: AbortSignal | null) {
 // All remote bytes are data from reviewed files inside one immutable revision.
 // Validate cached responses the same way as network responses.
 export function checkpointFetch(task: AssistTask, report: (progress: AssistProgress) => void) {
+  const access = hubAccess()
   const model = ASSIST_MODELS[task]
   const root = 'https://huggingface.co/' + model.id + '/resolve/' + model.revision + '/'
   const totals = new Map<string, number>()
@@ -212,7 +214,7 @@ export function checkpointFetch(task: AssistTask, report: (progress: AssistProgr
       if (start) report({ label: 'Resuming ' + model.name + ' from ' + start / 1048576 + ' MiB' })
       let source: Response | undefined
       try {
-        source = await fetch(url, {
+        source = await access.request(fetch, url, {
           credentials: 'omit',
           referrerPolicy: 'no-referrer',
           signal,
@@ -248,6 +250,7 @@ export function checkpointFetch(task: AssistTask, report: (progress: AssistProgr
       } catch (error) {
         if (source?.body && !source.body.locked) await source.body.cancel().catch(() => {})
         signal?.throwIfAborted()
+        if (error instanceof HubAccessError) throw new AssistError(error.message)
         if (!(error instanceof TypeError)) throw error
         if (i === 2)
           throw new AssistError(

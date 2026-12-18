@@ -1,6 +1,12 @@
 import { AssistError, type AssistProgress } from './protocol.ts'
 
-const beta = 'https://modiff.sourav-das.in'
+// Only the release packages and their loopback rehearsals serve verified pieces.
+const packaged = new Set([
+  'https://modiff.sourav-das.in',
+  'https://sourav-das-modiff.static.hf.space',
+  'http://127.0.0.1:4962',
+  'http://127.0.0.1:4963',
+])
 const partSize = 256 * 1024
 const runtimeSize = 14_264_838
 // Same reviewed ONNX Runtime Web binary checked at build time by scripts/verify.mjs.
@@ -33,41 +39,34 @@ async function bounded(stream: ReadableStream<Uint8Array>, limit: number) {
   }
 }
 
-async function part(url: string, index: number, total: number | undefined, report: Report) {
+async function part(url: string, index: number, report: Report, hashes?: string[]) {
   for (let attempt = 0; ; attempt++) {
     const controller = new AbortController()
     const timer = setTimeout(() => controller.abort(), 40_000)
     try {
-      const response = await fetch(url + '.part/' + index, {
+      const response = await fetch(url + '.part/' + (hashes ? index : 'manifest.json'), {
         signal: controller.signal,
         mode: 'same-origin',
-        credentials: 'same-origin',
+        credentials: 'omit',
         redirect: 'error',
         referrerPolicy: 'no-referrer',
         cache: 'no-store',
       })
       if (response.status === 401 || response.status === 403)
-        throw new AssistError('The browser runtime needs beta access. Reload MoDiff and sign in again.')
+        throw new AssistError('MoDiff could not load the browser runtime. Reload the page and try again.')
       if ([408, 429].includes(response.status) || response.status >= 500) throw new TypeError()
-      const position = response.headers.get('X-MoDiff-Part')
-      const count = total ?? Number(position?.split('/')[1])
-      const digest = response.headers.get('X-MoDiff-SHA256')
-      if (
-        response.status !== 200 ||
-        !response.body ||
-        response.headers.get('content-type')?.split(';')[0] !== 'application/octet-stream' ||
-        !Number.isInteger(count) ||
-        count > 32 ||
-        count <= index ||
-        position !== index + '/' + count ||
-        !digest ||
-        !/^[a-f0-9]{64}$/.test(digest)
-      )
+      if (response.status !== 200 || !response.body || response.headers.get('content-type')?.startsWith('text/html'))
         throw new AssistError(invalid)
+      if (!hashes) return await bounded(response.body, 4096)
+      const position = response.headers.get('X-MoDiff-Part')
+      const digest = response.headers.get('X-MoDiff-SHA256')
+      if (position !== null && position !== index + '/' + hashes.length) throw new AssistError(invalid)
+      if (digest !== null && !/^[a-f0-9]{64}$/.test(digest)) throw new AssistError(invalid)
       const bytes = await bounded(response.body, partSize)
-      if (!bytes.length || (index + 1 < count && bytes.length !== partSize) || (await sha256(bytes)) !== digest)
+      if (!bytes.length || (index + 1 < hashes.length && bytes.length !== partSize) ||
+          (digest !== null && hashes[index] !== digest) || (await sha256(bytes)) !== hashes[index])
         throw new TypeError()
-      return { bytes, count }
+      return bytes
     } catch (error) {
       if (error instanceof AssistError) throw error
       if (attempt === 2)
@@ -76,24 +75,32 @@ async function part(url: string, index: number, total: number | undefined, repor
       clearTimeout(timer)
       controller.abort()
     }
-    report({ label: 'Retrying browser runtime part ' + (index + 1) + '…' })
+    report({ label: hashes ? 'Retrying browser runtime part ' + (index + 1) + '…' : 'Retrying runtime manifest…' })
     await new Promise((resolve) => setTimeout(resolve, 500 * (attempt + 1)))
   }
 }
 
-// Only the protected beta serves numbered slices of the gzip stream. Stop
+// Public hosts serve numbered slices of the gzip stream. Stop
 // terminates this worker, releasing every part without persisting private data.
 export async function hostedRuntime(url: URL, report: Report) {
-  if (location.origin !== beta) return
-  if (url.href !== beta + url.pathname || !/^\/assets\/ort-wasm-simd-threaded-[\w-]+\.wasm$/.test(url.pathname))
+  if (!packaged.has(location.origin)) return
+  if (url.href !== location.origin + url.pathname || !/^\/assets\/ort-wasm-simd-threaded-[\w-]+\.wasm$/.test(url.pathname))
     throw new AssistError(invalid)
   report({ label: 'Loading browser runtime' })
-  const first = await part(url.href, 0, undefined, report)
-  const parts = [first.bytes]
-  for (let i = 1; i < first.count; i++) {
-    report({ label: 'Loading browser runtime', fraction: i / first.count })
-    const next = await part(url.href, i, first.count, report)
-    parts.push(next.bytes)
+  // A small static manifest also works on hosts without custom response headers.
+  const raw = await part(url.href, 0, report)
+  let hashes: unknown
+  try {
+    hashes = JSON.parse(new TextDecoder().decode(raw))
+  } catch {
+    throw new AssistError(invalid)
+  }
+  if (!Array.isArray(hashes) || hashes.length < 1 || hashes.length > 32 ||
+      !hashes.every((h) => typeof h === 'string' && /^[a-f0-9]{64}$/.test(h))) throw new AssistError(invalid)
+  const parts = []
+  for (let i = 0; i < hashes.length; i++) {
+    report({ label: 'Loading browser runtime', fraction: i / hashes.length })
+    parts.push(await part(url.href, i, report, hashes))
   }
   // Per-part digests detect interrupted transfers. Only the independent
   // release pin below can authorize an executable binary.

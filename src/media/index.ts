@@ -1,3 +1,4 @@
+import { closeHubDialogs, hubDialog } from '../hub-dialog.ts'
 import { GpuFailure, workerFault } from '../generation/device.ts'
 import { mediaFormat } from '../browserRunContract.ts'
 import {
@@ -37,8 +38,9 @@ export async function runMedia({ signal, onProgress, ...input }: MediaOptions): 
   return new Promise<Blob>((resolve, reject) => {
     cancel = () => reject(new DOMException('Media generation cancelled.', 'AbortError'))
     signal?.addEventListener('abort', cancel, { once: true })
-    worker.onmessage = ({ data }: MessageEvent<MediaReply>) => {
-      if (ended) return
+    worker.onmessage = (event: MessageEvent<MediaReply>) => {
+      if (ended || hubDialog(worker, event)) return
+      const { data } = event
       if ('progress' in data) onProgress?.(data.progress)
       else if ('error' in data) reject(data.gpu ? new GpuFailure(data.error) : Error(data.error))
       else {
@@ -58,6 +60,7 @@ export async function runMedia({ signal, onProgress, ...input }: MediaOptions): 
   }).finally(() => {
     ended = true
     if (cancel) signal?.removeEventListener('abort', cancel)
+    closeHubDialogs(worker)
     worker.terminate()
     cancel = undefined
   })

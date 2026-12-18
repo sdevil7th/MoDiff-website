@@ -1,3 +1,4 @@
+import { closeHubDialogs, hubDialog } from '../hub-dialog.ts'
 import { ASSIST_MODELS, cacheName } from './protocol.ts'
 import type { AssistEvent, AssistInput, AssistProgress, AssistResult, AssistTask } from './protocol.ts'
 export { ASSIST_MODELS, type AssistProgress, type AssistTask, type AssistResult }
@@ -75,8 +76,9 @@ export async function runAssist(options: AssistOptions): Promise<AssistResult> {
       }
       if (ended || signal?.aborted) return
       worker = new Worker(new URL('./assist.worker.ts', import.meta.url), { type: 'module' })
-      worker.onmessage = ({ data }: MessageEvent<AssistEvent>) => {
-        if (ended) return
+      worker.onmessage = (event: MessageEvent<AssistEvent>) => {
+        if (ended || hubDialog(worker!, event)) return
+        const { data } = event
         if ('progress' in data) onProgress?.(data.progress)
         else if ('error' in data) reject(Error(data.error))
         else resolve(data.result)
@@ -90,6 +92,7 @@ export async function runAssist(options: AssistOptions): Promise<AssistResult> {
     ended = true
     if (cancel) signal?.removeEventListener('abort', cancel)
     cancel = undefined
+    if (worker) closeHubDialogs(worker)
     worker?.terminate()
   })
 }

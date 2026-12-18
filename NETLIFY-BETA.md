@@ -1,4 +1,6 @@
-# MoDiff Web on Netlify
+# Historical private beta on Netlify
+
+These instructions apply through 0.4.0-beta.11. Use [public hosting](PUBLIC-HOSTING.md) for the current release.
 
 The invite edition serves five browser workflows at
 [modiff.sourav-das.in/app/](https://modiff.sourav-das.in/app/).

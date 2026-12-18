@@ -1,3 +1,4 @@
+import { HubAccessError } from '../hub-access.ts'
 import {
   AceStepPipeline,
   Generator,
@@ -226,7 +227,7 @@ self.onmessage = ({ data }: MessageEvent<MediaInput>) => {
         const message = failure.gpu
           ? failure.message
           : (downloadMessage(error) ??
-            (error instanceof MediaError
+            (error instanceof MediaError || error instanceof HubAccessError
               ? error.message
               : 'The browser could not finish ' +
                 stage +

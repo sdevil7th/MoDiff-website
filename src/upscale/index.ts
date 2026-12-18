@@ -1,3 +1,4 @@
+import { closeHubDialogs, hubDialog } from '../hub-dialog.ts'
 import { GpuFailure, workerFault } from '../generation/device.ts'
 import {
   type UpscaleInput,
@@ -35,8 +36,9 @@ export async function runUpscale({
   return new Promise<UpscaleResult>((resolve, reject) => {
     stop = () => reject(new DOMException('Upscaling cancelled.', 'AbortError'))
     signal?.addEventListener('abort', stop, { once: true })
-    worker.onmessage = ({ data }: MessageEvent<Reply>) => {
-      if (ended) return
+    worker.onmessage = (event: MessageEvent<Reply>) => {
+      if (ended || hubDialog(worker, event)) return
+      const { data } = event
       if ('progress' in data) onProgress?.(data.progress)
       else if ('error' in data) reject(data.gpu ? new GpuFailure(data.error) : Error(data.error))
       else resolve(data.result)
@@ -48,6 +50,7 @@ export async function runUpscale({
   }).finally(() => {
     ended = true
     if (stop) signal?.removeEventListener('abort', stop)
+    closeHubDialogs(worker)
     worker.terminate()
     stop = undefined
   })

@@ -23,7 +23,7 @@ const reply = (body, position, headers) =>
     },
   })
 
-function setup(t, serve) {
+function setup(t, serve, manifest = () => Response.json(Array.from({length: count}, (_, i) => digest(piece(i))))) {
   const prior = Object.getOwnPropertyDescriptor(globalThis, 'location')
   Object.defineProperty(globalThis, 'location', { configurable: true, value: { origin: url.origin } })
   t.after(() => {
@@ -33,6 +33,7 @@ function setup(t, serve) {
   const calls = []
   const progress = []
   t.mock.method(globalThis, 'fetch', async (path, options) => {
+    if (path.endsWith('/manifest.json')) return manifest()
     const index = Number(path.split('/').at(-1))
     calls.push({ path, index, options })
     return serve(index, calls.length, options.signal) ?? reply(piece(index), index + '/' + count)
@@ -61,7 +62,7 @@ test('a dropped or truncated runtime fragment retries in place and only the pinn
     assert.equal(options.cache, 'no-store')
     assert.equal(options.mode, 'same-origin')
     assert.equal(options.redirect, 'error')
-    assert.equal(options.credentials, 'same-origin')
+    assert.equal(options.credentials, 'omit')
     assert.equal(options.referrerPolicy, 'no-referrer')
   }
 })
@@ -85,7 +86,7 @@ test('stalled runtime attempts abort with a bounded deadline and no raw error de
     (error) =>
       error instanceof AssistError && /interrupted/.test(error.message) && !error.message.includes('sensitive'),
   )
-  assert.deepEqual(deadlines, [40000, 500, 40000, 1000, 40000])
+  assert.deepEqual(deadlines, [40000, 40000, 500, 40000, 1000, 40000])
   assert.equal(calls.length, 3)
 })
 
@@ -103,7 +104,7 @@ test('invalid, inconsistent or oversized part metadata and access denials never 
     reply(piece(1), '1/16'),
   ]
   const { calls, run } = setup(t, () => replies.shift())
-  for (let i = 0; i < 2; i++) await assert.rejects(run(), /beta access/)
+  for (let i = 0; i < 2; i++) await assert.rejects(run(), /could not load the browser runtime/)
   for (let i = 0; i < 7; i++) await assert.rejects(run(), /verification/)
   assert.deepEqual(
     calls.map((c) => c.index),
@@ -118,11 +119,11 @@ test('valid piece hashes cannot authorize different, corrupt or oversized execut
     gzipSync(Buffer.alloc(binary.length)),
     gzipSync(Buffer.alloc(binary.length + 1)),
   ]
-  const { run } = setup(t, () => reply(replies.shift(), '0/1'))
+  const { run } = setup(t, () => reply(replies.shift(), '0/1'), () => Response.json([digest(replies[0])]))
   for (let i = 0; i < 4; i++) await assert.rejects(run(), /verification/)
 })
 
-test('only the exact beta origin and packaged runtime path can request parts', async (t) => {
+test('only approved origins with the packaged runtime path can request parts', async (t) => {
   const { calls, run } = setup(t, () => {})
   for (const asset of [
     new URL(url.pathname, 'https://example.org'),
@@ -132,9 +133,27 @@ test('only the exact beta origin and packaged runtime path can request parts', a
     new URL(url.pathname, 'https://user@modiff.sourav-das.in'),
   ])
     await assert.rejects(run(asset), /verification/)
-  for (const origin of ['https://modiff-web-beta.netlify.app', 'http://localhost:5173', 'http://127.0.0.1']) {
+  for (const origin of ['https://modiff-web-beta.netlify.app', 'http://localhost:5173', 'http://127.0.0.1',
+    'https://sourav-das-modiff.static.hf.space.invalid', 'https://other.hf.space']) {
     globalThis.location.origin = origin
     assert.equal(await run(), undefined)
   }
+  assert.equal(calls.length, 0)
+})
+
+test('the public Space verifies the same parts, and rejects cross-origin runtime requests', async (t) => {
+  const { calls, run } = setup(t, (index) => new Response(piece(index)))
+  const origin = 'https://sourav-das-modiff.static.hf.space'
+  globalThis.location.origin = origin
+  await assert.rejects(run(url), /verification/)
+  assert.deepEqual(Buffer.from(await run(new URL(url.pathname, origin))), binary)
+  assert.equal(calls.length, count)
+  assert(calls.every(({ path }) => new URL(path).origin === origin))
+})
+
+test('invalid static manifests cannot trigger part requests', async (t) => {
+  const invalid = [[], Array(33).fill('a'.repeat(64)), ['invalid'], [123], null, 'bad data']
+  const { calls, run } = setup(t, () => {}, () => Response.json(invalid.shift()))
+  while (invalid.length) await assert.rejects(run(), /verification/)
   assert.equal(calls.length, 0)
 })

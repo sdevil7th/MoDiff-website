@@ -1,16 +1,18 @@
+import { hubAccess } from '../hub-access.ts'
 import { DownloadError, fetchDownload } from '../generation/download.ts'
 import { mediaResources, type MediaKey } from './protocol.ts'
 import { localRange, retainDirectRange, type WeightReads } from './cache.ts'
 
 // The standard preview.1 pipelines use global fetch, scoped here to a
 // disposable module worker. Optional index discovery is resolved from this
-// revision's manifest. No model URLs, tokens or remote preflights enter the UI.
+// revision's manifest. Signed URLs and authorization stay outside the pipeline.
 export function mediaFetch(
   key: MediaKey,
   lifetime: AbortSignal,
   network: typeof fetch,
   reads?: WeightReads,
 ): typeof fetch {
+  const access = hubAccess()
   const { configs, weights } = mediaResources(key)
   const approved = new Set([...configs, ...weights])
   const signed = new Map<string, string>()
@@ -65,7 +67,7 @@ export function mediaFetch(
       if (missing instanceof Response) return missing
     }
     async function get(target: string, headers: Headers, signal: AbortSignal) {
-      const response = await network(target, {
+      const response = await access.request(network, target, {
         method,
         headers,
         signal,

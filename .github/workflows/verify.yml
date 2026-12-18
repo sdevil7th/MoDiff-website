@@ -26,8 +26,10 @@ jobs:
       - run: node tests/site-worker.mjs
       - run: node tests/private-frame.mjs
       - run: npm run verify:invite
-      - run: node scripts/netlify-package.mjs --release
-      - run: node tests/netlify-package.mjs
+      - run: node scripts/public-package.mjs --release output/production
+      - run: node tests/public-package.mjs --release output/production
+      - run: node tests/hub-browser.mjs
+      - run: node tests/space-frame.mjs
       - run: node tests/wasm-runtime-browser.mjs
       - run: node tests/dev-smoke.mjs
         env:

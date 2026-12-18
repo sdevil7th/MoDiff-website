@@ -3,7 +3,7 @@ import { join } from 'node:path'
 import assert from 'node:assert/strict'
 import packages from '../package-lock.json' with { type: 'json' }
 import tools from '../src/assist/models.json' with { type: 'json' }
-import { MEDIA_MODELS } from '../src/media/protocol.ts'
+import { MEDIA_MODELS, WAN_TEXT, mediaResources } from '../src/media/protocol.ts'
 
 export function licenseNotices(invite) {
   const read = (path) => fs.readFileSync(path, 'utf8')
@@ -15,6 +15,9 @@ export function licenseNotices(invite) {
     'https://huggingface.co/kandinskylab/Kandinsky-ImageSR-2.0-Diffusers/tree/0e5c9b4aeab2e9aa5eb2224f4b910187a70f942d',
     'https://huggingface.co/prism-ml/bonsai-image-ternary-4B-mlx-2bit/blob/2c24c81b934a658ba5590cf39088ba929985b4a8/NOTICE.md',
     'The model and GPU kernels are downloaded separately on explicit request.',
+    'Wan text encoder and denoiser · Apache-2.0',
+    WAN_TEXT,
+    mediaResources('wan').weights[1],
     'The MoDiff logo and packaged editor come from the MoDiff project.',
     'The editor on this site uses an offline catalog and an in-browser storage adapter. Its asset paths and availability messages have been adapted for this site.',
     'See /studio/LICENSE, /studio/THIRD_PARTY_LICENSES.txt and /studio/THIRD_PARTY_NOTICES.md.',

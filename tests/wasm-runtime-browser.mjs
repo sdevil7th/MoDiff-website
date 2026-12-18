@@ -39,6 +39,9 @@ try {
       return route.fulfill({ contentType: 'text/html', headers: pageHeaders, body: '<title>Test</title>' })
     if (url === origin + '/' + worker.fileName)
       return route.fulfill({ contentType: 'text/javascript', headers: pageHeaders, body: worker.code })
+    if (url === root + 'manifest.json')
+      return route.fulfill({ json: Array.from({ length: count }, (_, i) =>
+        createHash('sha256').update(zipped.subarray(i * size, (i + 1) * size)).digest('hex')) })
     requests.push(url)
     if (!url.startsWith(root)) return route.fulfill({ status: 403 })
     const index = Number(url.slice(root.length))

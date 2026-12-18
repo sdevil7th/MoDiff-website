@@ -1,3 +1,4 @@
+import { hubAccess } from '../hub-access.ts'
 import { Flux2KleinPipeline, Generator, type LoadProgressEvent } from '@huggingface/diffusers'
 import { MODEL, type Command, type GenerationProgress, type Reply, type Run } from './protocol.ts'
 import { createModelFetch } from './model-fetch.ts'
@@ -15,7 +16,8 @@ const progress = (value: GenerationProgress) => {
   if (!signal.aborted) send({ type: 'progress', progress: value })
 }
 
-const fetchModel = createModelFetch(signal)
+const access = hubAccess()
+const fetchModel = createModelFetch(signal, access)
 
 // Components stream concurrently. Summing the latest count for each prevents
 // counting overlapping progress notifications as additional downloads.
@@ -122,6 +124,7 @@ self.onmessage = ({ data }: MessageEvent<Command>) => {
       lifetime.abort()
     })
     .finally(() => {
+      access.clear()
       running = undefined
     })
 }

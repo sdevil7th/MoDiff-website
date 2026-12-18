@@ -1,10 +1,9 @@
 [build]
-command = "npm run build:invite && node scripts/netlify-package.mjs --release"
-publish = "output/netlify/public"
-functions = "output/netlify/functions"
+command = "npm run build:invite && node scripts/public-package.mjs --release output/production"
+publish = "output/production/netlify"
 
-[functions]
-node_bundler = "esbuild"
+[build.processing]
+skip_processing = true
 
 [build.environment]
 NODE_VERSION = "24.12.0"

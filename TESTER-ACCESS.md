@@ -1,4 +1,6 @@
-# Individual MoDiff Web beta access
+# Historical individual beta access
+
+The public hosts do not read tester IDs. These instructions apply to the protected beta through 0.4.0-beta.11. See [public hosting](PUBLIC-HOSTING.md).
 
 The browser prompts for a username and password to restrict access to the
 [private beta](https://modiff.sourav-das.in/app/). Generation runs locally.

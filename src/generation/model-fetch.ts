@@ -1,3 +1,4 @@
+import { hubAccess } from '../hub-access.ts'
 import { DownloadError, fetchDownload } from './download.ts'
 import { MODEL } from './protocol.ts'
 import { cachedRange } from './range-response.ts'
@@ -5,7 +6,7 @@ import { cachedRange } from './range-response.ts'
 const modelRoot = 'https://huggingface.co/' + MODEL.id + '/resolve/' + MODEL.revision + '/'
 // The library reuses the final signed URL of each successful range request.
 // Accept only redirects reached from this session's pinned model files.
-export function createModelFetch(signal: AbortSignal) {
+export function createModelFetch(signal: AbortSignal, access = hubAccess()) {
   const signed = new Map<string, string>()
   return async function fetchModel(url: string, init: RequestInit = {}) {
     const resolved = new URL(url)
@@ -23,7 +24,7 @@ export function createModelFetch(signal: AbortSignal) {
     options.signal?.throwIfAborted()
     if (cached) return cached
     const get = async (target: URL, init: RequestInit) => {
-      const response = await fetch(target, init)
+      const response = await access.request(fetch, target, init)
       if (response.redirected) {
         const final = new URL(response.url)
         if (

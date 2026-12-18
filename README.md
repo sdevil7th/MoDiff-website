@@ -1,6 +1,10 @@
-# MoDiff Web 0.4.0-beta.10
+# MoDiff Web 0.4.0-beta.12
 
-Open the MoDiff editor and choose from 56 workflow starters. Five run in the invite edition. The owner's private edition also supports two research-only editing workflows. Playground offers nine standalone tools, including some of the same models. A local build works without an account, API key, desktop installation or running Python service.
+[Open Studio](https://modiff.sourav-das.in/app/) · [Try on Hugging Face Spaces](https://huggingface.co/spaces/sourav-das/MoDiff) · [Full-screen Space](https://sourav-das-modiff.static.hf.space/)
+
+Choose from 56 workflow starters. Five run in the public edition. The owner's private edition also supports two research-only editing workflows. Playground offers nine standalone tools, including some of the same models.
+
+No MoDiff account is required. The browser downloads models after you confirm and runs them on your device. The public catalog works without a Hugging Face token. See [optional model access](HUGGING-FACE-ACCESS.md) if a repository becomes gated. Stick with one site and browser profile to reuse downloaded models and drafts.
 
 Start with the [development checks](DEVELOPMENT.md), [starter coverage table](STUDIO-COVERAGE.md) and [packaged build results](INVITE.md). GPU tools are experimental. The two Qwen editing starters are restricted to private, non-commercial research or evaluation. Desktop MoDiff runs complete graphs.
 
@@ -30,7 +34,7 @@ Use `npm start` for the local seven-workflow owner build. For a release, run `np
 
 Open **Quick start** at the bottom of Studio or in the About dialog. The editor stays open underneath it. Choose an example to explore without a download, try a CPU depth map on the selected image or start a generation on a supported GPU. A separate confirmation shows the model and size before inference. To move a draft to desktop, open **Export draft** in Studio.
 
-Keep each draft in one browser tab. Another tab can overwrite your edits. Open **About this beta → Beta feedback** to review, copy or save a report. The form includes the version and what you enter. Closing it discards the draft. Share a reviewed copy with the person who invited you.
+Keep each draft in one browser tab. Another tab can overwrite your edits. Open **About this beta → Beta feedback** to review, copy or save a report. The form includes the version and what you enter. Closing it discards the draft. Review the draft before sharing it.
 
 ## Choose a model and run in Studio
 
@@ -103,4 +107,4 @@ The [Studio build](scripts/studio/README.md) compiles a checked-out client revis
 
 `npm run verify` runs lint, unit and contract tests, the production build, the release audit, native starter checks and twelve browser suites. It requires Chrome. Set `PLAYWRIGHT_CHANNEL=msedge` to check Edge. Hardware, real model and desktop import tests are separate opt-ins. See the [beta plan](PLAN-BETA.md) and [verification procedure](VERIFICATION-BETA.md). The [0.3 results](VERIFICATION.md) describe an older build.
 
-CI checks the development server, both production editions and the protected Netlify package. The [private beta](NETLIFY-BETA.md) serves the five-workflow invite edition with [individual tester access](TESTER-ACCESS.md) and verified, retryable WebAssembly downloads. Never publish `dist` directly for a private release. Keep caches, test profiles, credentials, model files, logs and receipts private. Desktop releases remain independent.
+CI checks the development server, both production editions, model access and the two [public deployment packages](PUBLIC-HOSTING.md). The build name `invite` selects the five-workflow edition and excludes the restricted research integrations. Keep caches, test profiles, credentials, model files, logs and receipts private. Desktop releases remain independent.

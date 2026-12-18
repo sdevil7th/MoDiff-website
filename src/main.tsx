@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useEffectEvent, useRef, useState } from 'react'
 import type { ReactNode } from 'react'
 import { createRoot } from 'react-dom/client'
+import { HubAccessDialog } from './HubAccessDialog'
 import {
   ArrowDownToLine,
   LibraryBig,
@@ -47,6 +48,7 @@ import { Consent, Generator, Modal } from './Generator'
 import { StudioRun } from './StudioRun'
 import { useGenerator } from './useGenerator'
 import gallery from './gallery.json'
+import { allowSpaceShell } from './space-frame'
 
 const titles = {
   models: 'Models',
@@ -423,7 +425,7 @@ function App() {
       <header className="top">
         <Link className="brand" page="studio">
           <img src="/modiff.svg" width="38" height="29" alt="" />
-          MoDiff <span>{INVITE ? 'Invite beta' : 'Web beta'}</span>
+          MoDiff <span>Web beta</span>
         </Link>
         <nav aria-label="Workspace">
           {(
@@ -857,7 +859,7 @@ function App() {
               <p>
                 <b>Run a workflow.</b> Choose a task under Runs in browser, pick a browser model and click
                 Run. Other workflows run in desktop MoDiff after export.
-                {INVITE && ' This invite beta supports image generation, captions, depth, short videos and music.'}
+                {INVITE && ' You can generate images, captions, depth maps, short videos and music without a MoDiff account.'}
               </p>
               <div className="row beta-links">
                 <Link page="install">
@@ -941,4 +943,19 @@ function App() {
   )
 }
 
-createRoot(document.getElementById('root')!).render(<App />)
+const root = document.getElementById('root')!
+if (allowSpaceShell()) {
+  createRoot(root).render(
+    <>
+      <App />
+      <HubAccessDialog />
+    </>,
+  )
+} else {
+  root.dataset.frameBlocked = ''
+  createRoot(root).render(
+    <a href="/app/" target="_blank" rel="noreferrer">
+      Open MoDiff in its own tab
+    </a>,
+  )
+}
