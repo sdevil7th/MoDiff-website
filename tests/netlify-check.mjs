@@ -110,14 +110,49 @@ async function check(host, path, auth) {
   throw Error('Too many redirects for ' + label)
 }
 
+// Exercise Chrome's own HTTP stack separately from the Node file audit.
+// Use a plain text tab so the test can't prime Studio's model inventory or
+// hide a premature runtime request by the app.
+async function browserRuntime(context) {
+  const path = sample(/^\/assets\/.*\.wasm$/)
+  const page = await context.newPage()
+  const response = await page.goto(origin + '/robots.txt', { timeout: 75000 })
+  assert.equal(response.status(), 200)
+  assert.equal(page.url(), origin + '/robots.txt')
+  const result = await page.evaluate(async (path) => {
+    const start = performance.now()
+    const r = await fetch(path, {
+      mode: 'same-origin',
+      cache: 'no-store',
+      redirect: 'error',
+      signal: AbortSignal.timeout(90000),
+    })
+    if (r.status !== 200) throw Error('Runtime download failed')
+    const bytes = await r.arrayBuffer()
+    const digest = await crypto.subtle.digest('SHA-256', bytes)
+    const entry = performance.getEntriesByName(r.url, 'resource').at(-1)
+    return {
+      bytes: bytes.byteLength,
+      sha256: Array.from(new Uint8Array(digest), (x) => x.toString(16).padStart(2, '0')).join(''),
+      protocol: entry?.nextHopProtocol,
+      encoding: r.headers.get('content-encoding'),
+      ms: Math.round(performance.now() - start),
+    }
+  }, path)
+  assert.equal(result.bytes, files.get(path).bytes)
+  assert.equal(result.sha256, files.get(path).sha256)
+  return result
+}
+
 async function smoke(auth) {
   const browser = await chromium.launch(browserOptions())
   try {
-    const context = await browser.newContext({
+    const options = {
       serviceWorkers: 'block',
       httpCredentials: auth.httpCredentials,
       viewport: { width: 1600, height: 1040 },
-    })
+    }
+    const context = await browser.newContext(options)
     let failed = false
     await context.route('**/*', (route) => {
       const req = route.request()
@@ -150,7 +185,9 @@ async function smoke(auth) {
       'text_to_video',
     ])
     assert(!failed, 'Unexpected page error, request or worker before consent')
-    return { browser: browser.version(), tasks }
+    await context.close()
+    const runtime = await browserRuntime(await browser.newContext(options))
+    return { browser: browser.version(), tasks, runtime }
   } finally {
     await browser.close()
   }

@@ -79,7 +79,7 @@ store using a pipe. The only accepted beta origin is
 
 | Command | What it checks |
 | --- | --- |
-| `node tests/netlify-check.mjs --auth --all-files --alias=https://modiff-web-beta.netlify.app` | Guest denial before and after authentication, exact file hashes, CSP, framing, WASM MIME, missing routes and the five browser starters. Append another `--alias` with the actual deploy permalink. |
+| `node tests/netlify-check.mjs --auth --all-files --alias=https://modiff-web-beta.netlify.app` | Guest denial before and after authentication, exact file hashes, CSP, framing, WASM MIME, missing routes and the five browser starters. A separate Chrome context verifies the runtime download against the manifest. Append another `--alias` with the actual deploy permalink. |
 | `node tests/private-frame.mjs --private` | Same-origin Studio and blocked external framing. |
 | `node tests/invite.mjs --private` | Browser model choices and exclusion of the two research workflows. |
 | `node tests/device-check.mjs --private --compute` | A real adapter and three small numerical checks. |
