@@ -4,7 +4,7 @@ import assert from 'node:assert/strict'
 import { mkdir, readFile, writeFile } from 'node:fs/promises'
 import { chromium } from 'playwright'
 import { browserOptions, buildId } from './browser-options.mjs'
-import { hosted, protect } from './private-origin.mjs'
+import { hosted, privateBrowser, protect } from './private-origin.mjs'
 import { dev, checkSocket } from './dev-server.mjs'
 
 const dist = hosted ? 'dist' : process.env.MODIFF_UI_DIST || 'dist'
@@ -24,6 +24,7 @@ try {
   const origin = dev?.origin || hosted || 'http://127.0.0.1:' + server.httpServer.address().port
   browser = await chromium.launch(browserOptions())
   const context = await browser.newContext({
+    ...privateBrowser,
     serviceWorkers: 'block',
     acceptDownloads: true,
     viewport: { width: 1600, height: 1040 },

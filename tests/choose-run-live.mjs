@@ -8,7 +8,7 @@ import { basename, join, relative, resolve } from 'node:path'
 import { chromium } from 'playwright'
 import { preview } from 'vite'
 import { browserOptions, buildId } from './browser-options.mjs'
-import { digest, hosted, protect } from './private-origin.mjs'
+import { digest, hosted, privateBrowser, protect } from './private-origin.mjs'
 import { MODEL } from '../src/generation/protocol.ts'
 import { ASSIST_MODELS, cachedFiles, cacheName } from '../src/assist/protocol.ts'
 import { beta8Build, betaOrigin, inviteOrigin } from './media-evidence.mjs'
@@ -129,6 +129,7 @@ try {
   if (!hosted && !dev) server = await preview({ preview: { host: '127.0.0.1', port, strictPort: true } })
   ctx = await chromium.launchPersistentContext(profile, {
     ...browserOptions(),
+    ...privateBrowser,
     headless: true,
     acceptDownloads: true,
     serviceWorkers: 'block',

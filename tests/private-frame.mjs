@@ -5,7 +5,7 @@ import { writeFile } from 'node:fs/promises'
 import { createServer } from 'node:http'
 import { chromium } from 'playwright'
 import { browserOptions, buildId } from './browser-options.mjs'
-import { hosted, policyFailures, protect } from './private-origin.mjs'
+import { hosted, policyFailures, privateBrowser, protect } from './private-origin.mjs'
 
 const errors = []
 const host = '127.0.0.1'
@@ -30,7 +30,7 @@ try {
   const parent = origin(other)
   assert.notEqual(site, parent)
   browser = await chromium.launch(browserOptions())
-  const ctx = await browser.newContext({ serviceWorkers: 'block' })
+  const ctx = await browser.newContext({ ...privateBrowser, serviceWorkers: 'block' })
   ctx.setDefaultTimeout(hosted ? 75000 : 15000)
   const finish = await protect(ctx, 'framing')
   await ctx.route('**/*', (route) => {
@@ -77,7 +77,10 @@ try {
   for (const response of [root, editor]) {
     const path = new URL(response.url()).pathname
     assert.equal(response.status(), 200, path)
-    assert.deepEqual(policyFailures(path, new Headers(response.headers())), [], path)
+    // Chromium joins repeated response headers with a newline (for example,
+    // Netlify's two Cache-Status fields). Reconstruct distinct field lines.
+    const headers = new Headers((await response.headersArray()).map(({ name, value }) => [name, value]))
+    assert.deepEqual(policyFailures(path, headers), [], path)
   }
   await studio(shell).waitFor()
   result.sameOriginStudio = true

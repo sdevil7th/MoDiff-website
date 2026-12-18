@@ -69,7 +69,11 @@ function makeWorker(entries, page, studio) {
             controller.enqueue(bytes)
           },
         })
-        if (compressed) body = body.pipeThrough(new DecompressionStream('gzip'))
+        // The hosted function can pass through an existing gzip buffer.
+        // This keeps the large WASM runtime below buffered response limits.
+        const accept = request.headers.get('accept-encoding') || ''
+        if (compressed && /(?:^|,)\s*gzip\s*(?:,|$)/i.test(accept)) headers['Content-Encoding'] = 'gzip'
+        else if (compressed) body = body.pipeThrough(new DecompressionStream('gzip'))
       }
       return new Response(body, { status: file ? 200 : 404, headers })
     },

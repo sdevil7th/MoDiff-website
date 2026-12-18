@@ -15,7 +15,7 @@ import { browserOptions, buildId } from './browser-options.mjs'
 import { dev, checkSocket } from './dev-server.mjs'
 import { gpuRecovery } from './media-recovery.mjs'
 import { formatStorage } from '../src/model-storage.ts'
-import { digest, hosted, protect } from './private-origin.mjs'
+import { digest, hosted, privateBrowser, protect } from './private-origin.mjs'
 import {
   aceRepairBudget,
   beta7AceFailure,
@@ -756,6 +756,7 @@ try {
   if (!hosted && !dev) server = await preview({ preview: { host: '127.0.0.1', port, strictPort: true } })
   context = await chromium.launchPersistentContext(profile, {
     ...browserOptions(),
+    ...privateBrowser,
     headless: true,
     serviceWorkers: 'block',
     acceptDownloads: true,

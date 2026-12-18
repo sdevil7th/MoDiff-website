@@ -267,4 +267,4 @@ using **Models → Remove model** and reloading. No release was published.
 
 ## Hosting
 
-Use local development for these checks. The repository has a [Netlify configuration](netlify.toml) for the static five-workflow edition. No hosting account, ChatGPT session or Gradio process is needed to test locally. A new deployment and the access policy for that deployment are separate decisions.
+Use local development for these checks. No hosting account, ChatGPT session or Gradio process is needed to test locally. See [Netlify beta hosting](NETLIFY-BETA.md) for the protected five-workflow release, access checks and rollback.

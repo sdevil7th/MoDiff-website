@@ -12,15 +12,39 @@ export function policyFailures(path, headers) {
   return Object.keys(expected).filter((name) => headers.get(name) !== expected[name])
 }
 
-const enabled = process.argv.includes('--private')
-const config = enabled ? JSON.parse(readFileSync(0, 'utf8')) : {}
-export const hosted = config.origin
-if (enabled) {
-  assert.equal(new URL(hosted).origin, hosted)
-  assert.match(hosted, /^https:\/\/[a-z0-9.-]+\.chatgpt\.site$/)
-  assert(typeof config.token === 'string' && config.token.length > 20)
+const netlify = 'https://modiff.sourav-das.in'
+function session() {
+  try {
+    assert(!process.stdin.isTTY)
+    const input = JSON.parse(readFileSync(0, 'utf8'))
+    const { origin, username, password, token } = input
+    const fields = Object.keys(input).sort().join(',')
+    if (origin === netlify) {
+      assert(fields === 'origin,password,username' && username === 'modiff')
+      assert(typeof password === 'string' && password.length === 43)
+      const bytes = Buffer.from(password, 'base64url')
+      assert(bytes.length === 32 && bytes.toString('base64url') === password)
+      return {
+        origin,
+        httpCredentials: { origin, username, password },
+        headers: { Authorization: 'Basic ' + Buffer.from(username + ':' + password).toString('base64') },
+      }
+    }
+    assert(fields === 'origin,token' && typeof origin === 'string' && new URL(origin).origin === origin)
+    assert(/^https:\/\/[a-z0-9.-]+\.chatgpt\.site$/.test(origin))
+    assert(typeof token === 'string' && token.length > 20 && /^[!-~]+$/.test(token))
+    return { origin, headers: { 'OAI-Sites-Authorization': 'Bearer ' + token } }
+  } catch {
+    // JSON and URL parse errors can contain part of the supplied credential.
+    throw Error('Invalid private test session')
+  }
 }
-const headers = () => ({ 'OAI-Sites-Authorization': 'Bearer ' + config.token })
+const config = process.argv.includes('--private') ? session() : {}
+export const hosted = config.origin
+// Start a clean browser context and let Chromium handle the origin-scoped
+// challenge. The application has no access to the credentials.
+export const privateBrowser = config.httpCredentials ? { httpCredentials: config.httpCredentials } : {}
+const approved = (url) => url && url.origin === hosted && !url.username && !url.password
 export const digest = (bytes) => createHash('sha256').update(bytes).digest('hex')
 
 // Cloudflare adds a per-request JavaScript challenge to HTML. Accept only that
@@ -38,9 +62,13 @@ export const blockedInline = (message) =>
   hosted && /Executing inline script violates the following Content Security Policy directive/.test(message)
 
 export async function privateGet(path, auth = true) {
-  const url = new URL(path, hosted)
-  assert.equal(url.origin, hosted)
-  return fetch(url, { redirect: 'manual', headers: auth ? headers() : {}, signal: AbortSignal.timeout(75000) })
+  const url = URL.parse(path, hosted)
+  assert(approved(url), 'Unexpected private test URL')
+  return fetch(url, {
+    redirect: 'manual',
+    headers: auth ? config.headers : {},
+    signal: AbortSignal.timeout(75000),
+  })
 }
 
 export async function protect(context, name) {
@@ -76,13 +104,14 @@ export async function protect(context, name) {
   })
   await context.route(hosted + '/**', async (route) => {
     const req = route.request()
-    const url = new URL(req.url())
-    if (url.origin !== hosted || req.method() !== 'GET') {
+    const url = URL.parse(req.url())
+    if (!approved(url) || req.method() !== 'GET') {
       errors.push('Unexpected request')
       return route.abort()
     }
+    if (hosted === netlify) return route.continue()
     try {
-      const response = await route.fetch({ headers: headers(), maxRedirects: 0, timeout: 75000 })
+      const response = await route.fetch({ headers: config.headers, maxRedirects: 0, timeout: 75000 })
       await route.fulfill({ response })
       await response.dispose()
     } catch {

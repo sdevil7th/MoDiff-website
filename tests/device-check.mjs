@@ -1,6 +1,6 @@
 // No browser overrides and no model requests. Run deliberately on a representative machine.
 import { chromium } from 'playwright'
-import { hosted, protect } from './private-origin.mjs'
+import { hosted, privateBrowser, protect } from './private-origin.mjs'
 import { preview } from 'vite'
 import { mkdir, writeFile } from 'node:fs/promises'
 import { browserOptions, buildId } from './browser-options.mjs'
@@ -21,7 +21,7 @@ let browser
 try {
   browser = await chromium.launch(options)
   results.version = browser.version()
-  const page = await (await browser.newContext({ serviceWorkers: 'block' })).newPage()
+  const page = await (await browser.newContext({ ...privateBrowser, serviceWorkers: 'block' })).newPage()
   const finish = await protect(page.context(), 'device')
   if (dev) checkSocket(page, results.errors)
   page.on('pageerror', (e) => results.errors.push(e.message.slice(0, 160)))

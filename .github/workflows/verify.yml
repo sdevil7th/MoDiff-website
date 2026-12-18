@@ -26,6 +26,8 @@ jobs:
       - run: node tests/site-worker.mjs
       - run: node tests/private-frame.mjs
       - run: npm run verify:invite
+      - run: node scripts/netlify-package.mjs --release
+      - run: node tests/netlify-package.mjs
       - run: node tests/dev-smoke.mjs
         env:
           MODIFF_EDITION: invite
