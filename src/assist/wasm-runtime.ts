@@ -1,12 +1,10 @@
 import { AssistError, type AssistProgress } from './protocol.ts'
 
 // Only the release packages and their loopback rehearsals serve verified pieces.
-const packaged = new Set([
-  'https://modiff.sourav-das.in',
-  'https://sourav-das-modiff.static.hf.space',
-  'http://127.0.0.1:4962',
-  'http://127.0.0.1:4963',
-])
+const spaces = new Set(['https://sourav-das-modiff.static.hf.space', 'http://127.0.0.1:4963'])
+const packaged = new Set(['https://modiff.sourav-das.in', 'http://127.0.0.1:4962', ...spaces])
+// Match the entire HTTPS authority. No userinfo, port or lookalike suffix.
+const spaceCdn = /^https:\/\/(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+cdn\.hf\.co\//
 const partSize = 256 * 1024
 const runtimeSize = 14_264_838
 // Same reviewed ONNX Runtime Web binary checked at build time by scripts/verify.mjs.
@@ -40,18 +38,25 @@ async function bounded(stream: ReadableStream<Uint8Array>, limit: number) {
 }
 
 async function part(url: string, index: number, report: Report, hashes?: string[]) {
+  // Static Spaces may redirect large files to signed CDN links. Only numbered
+  // pieces have an expected digest from the same-origin release manifest.
+  const allowCdn = hashes !== undefined && spaces.has(location.origin)
+  const target = url + '.part/' + (hashes ? index : 'manifest.json')
   for (let attempt = 0; ; attempt++) {
     const controller = new AbortController()
     const timer = setTimeout(() => controller.abort(), 40_000)
     try {
-      const response = await fetch(url + '.part/' + (hashes ? index : 'manifest.json'), {
+      const response = await fetch(target, {
         signal: controller.signal,
-        mode: 'same-origin',
+        mode: allowCdn ? 'cors' : 'same-origin',
         credentials: 'omit',
-        redirect: 'error',
+        redirect: allowCdn ? 'follow' : 'error',
         referrerPolicy: 'no-referrer',
         cache: 'no-store',
       })
+      if (response.redirected) {
+        if (!allowCdn || !spaceCdn.test(response.url)) throw new AssistError(invalid)
+      } else if (response.url && response.url !== target) throw new AssistError(invalid)
       if (response.status === 401 || response.status === 403)
         throw new AssistError('MoDiff could not load the browser runtime. Reload the page and try again.')
       if ([408, 429].includes(response.status) || response.status >= 500) throw new TypeError()

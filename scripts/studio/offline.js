@@ -6,10 +6,8 @@
   'use strict'
   // Studio is the inner frame. Only the same-origin shell may embed it in
   // a Static Space, with the optional Hub wrapper checked by allowSpaceShell.
-  if (
-    (location.origin === 'https://sourav-das-modiff.static.hf.space' || location.origin === 'http://127.0.0.1:4963') &&
-    self !== top
-  ) {
+  const space = location.origin === 'https://sourav-das-modiff.static.hf.space' || location.origin === 'http://127.0.0.1:4963'
+  if (space && self !== top) {
     let trusted = false
     try {
       const chain = location.ancestorOrigins
@@ -37,21 +35,53 @@
     statusLabel: 'Desktop only',
   }
   const catalog = new Map()
+  const integrity = /* catalog integrity */ {}
   const images = new Map()
   const posters = /* local thumbnails */ {}
   const gallery =
     'https://huggingface.co/datasets/sourav-das/modiff-template-gallery/resolve/2665007be6e2f914d83b94655acf1ecf1f5cd792/template-gallery/'
 
+  // Static Spaces redirect large binaries to the Hub CDN. Check the exact
+  // packaged bytes before decompressing, including on a same-origin response.
+  async function readSnapshot(name) {
+    const pin = integrity[name]
+    const url = new URL(name + '.bin', base)
+    const response = await readAsset(url, {
+      credentials: space ? 'omit' : 'same-origin',
+      referrerPolicy: 'no-referrer',
+      mode: space ? 'cors' : 'same-origin',
+      redirect: space ? 'follow' : 'error',
+    })
+    const invalid = new Error('Could not verify the Studio catalog. Reload MoDiff to try again.')
+    if (response.status !== 200 || !response.body) throw invalid
+    if (response.url !== url.href) {
+      const cdn = URL.parse(response.url)
+      if (!space || !cdn || cdn.protocol !== 'https:' || !cdn.hostname.endsWith('.cdn.hf.co') ||
+          cdn.username || cdn.password || cdn.port) throw invalid
+    }
+    const reader = response.body.getReader()
+    const bytes = new Uint8Array(pin.bytes)
+    let offset = 0
+    for (;;) {
+      const { done, value } = await reader.read()
+      if (done) break
+      if (offset + value.length > bytes.length) {
+        await reader.cancel().catch(() => {})
+        throw invalid
+      }
+      bytes.set(value, offset)
+      offset += value.length
+    }
+    if (offset !== pin.bytes) throw invalid
+    const hash = new Uint8Array(await crypto.subtle.digest('SHA-256', bytes))
+    if (Array.from(hash, (byte) => byte.toString(16).padStart(2, '0')).join('') !== pin.sha256) throw invalid
+    const stream = new Blob([bytes]).stream().pipeThrough(new DecompressionStream('gzip'))
+    return new Response(stream).json()
+  }
+
   function snapshot(name) {
     if (!catalog.has(name)) {
-      const loading = readAsset(new URL(name + '.bin', base), {
-        credentials: 'same-origin',
-        redirect: 'error',
-      }).then(async (response) => {
-        if (!response.ok) throw new Error('Could not read the Studio catalog.')
-        const stream = response.body.pipeThrough(new DecompressionStream('gzip'))
-        return await new Response(stream).json()
-      })
+      const loading = readSnapshot(name)
       catalog.set(name, loading)
       loading.catch(() => catalog.delete(name))
     }

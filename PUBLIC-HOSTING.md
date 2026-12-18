@@ -10,6 +10,8 @@ The app downloads model files after confirmation. [Optional Hub access](HUGGING-
 
 Both hosts serve the same numbered pieces and hash list for the compressed CPU runtime. Each part has a 40-second deadline and two retries. The worker verifies the final decompressed digest independently. Custom HTTP headers on Netlify enforce the page and Studio policies separately. Static Spaces use early HTML policies and browser checks for the Hub wrapper and nested Studio. Open the Space in its own tab if ancestor verification or embedded storage is unavailable. Token entry works only in a top-level tab.
 
+Static Spaces redirects larger binary files to its CDN. Only the Space package adds `https://*.cdn.hf.co` to its image policies and Studio catalog connections. Catalog files are checked against their packaged sizes and hashes before decompression. The runtime manifest stays on the original host. Numbered pieces and catalog files can follow anonymous redirects to the CDN on the Space. The audit checks the final bytes and recognizes only the reviewed Space creator and social preview additions to HTML.
+
 ## Before a release
 
 Use Node 24 and sandboxed Chrome. Use a fresh output directory for each candidate. Verify the same manifest on all test machines.
@@ -23,6 +25,7 @@ node tests/public-package.mjs output/candidate.json output/production
 node tests/wasm-runtime-browser.mjs
 node tests/hub-browser.mjs
 node tests/space-frame.mjs
+node tests/space-cdn.mjs
 ```
 
 Copy the audited dist, output/production, receipt and matching source to disposable test directories on each machine. Install dependencies there with the same command. Use a non-sensitive 256 × 256 PNG in output/upscale/input.png. This example prepares the input from a packaged gallery picture.
@@ -34,6 +37,8 @@ node tests/public-rehearsal.mjs --live
 ```
 
 The rehearsal serves Netlify on 127.0.0.1 port 4962 and the Space on 4963. It runs depth and captioning twice, with interruptions, and checks the launcher, model controls, draft restoration, public downloads, simulated gated responses, framing and GPU readiness. On supported Windows and Mac test machines add `--image` to generate two images with one model download of roughly 3.3 GB. Music and video stop at review. On the Evo X2 the GPU paths check the unavailable state without forcing graphics features. Use [the separate media tests](DEVELOPMENT.md) to qualify changes to those pipelines.
+
+To retest a new build against the existing isolated image profile, use `--cached-image` in place of `--image`. This reopens the saved workflow and checks for zero additional weight downloads.
 
 ## Publish the audited directories
 

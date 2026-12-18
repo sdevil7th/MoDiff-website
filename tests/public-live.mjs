@@ -1,5 +1,6 @@
 // Anonymous post-deployment audit. Accept target names only, never arbitrary
-// URLs, cookies, headers or tokens. Redirects must stay on the original site.
+// URLs, cookies, headers or tokens. Only the Space's binary assets may make
+// one final anonymous hop to a signed Hugging Face delivery URL.
 import { createHash } from 'node:crypto'
 import { readFileSync } from 'node:fs'
 import { setTimeout as wait } from 'node:timers/promises'
@@ -17,13 +18,54 @@ if (!origin || extra.length || (option !== undefined && option !== '--all')) {
 }
 
 const digest = (bytes) => createHash('sha256').update(bytes).digest('hex')
-const report = { origin, platform: process.platform, checked: 0, exact: 0, redirects: 0, retries: 0, issues: [] }
+const report = {
+  origin, platform: process.platform, checked: 0, exact: 0, reviewedHtml: 0,
+  redirects: 0, cdnRedirects: 0, retries: 0, issues: [],
+}
 const issue = (path, reason, details) => {
   report.issues.push({ path, reason, ...details })
 }
 const redirects = new Set([301, 302, 303, 307, 308])
 
-async function fetchBytes(path, aliases, limit) {
+const socialImage = 'https://cdn-thumbnails.huggingface.co/social-thumbnails/spaces/sourav-das/MoDiff.png'
+const socialTags =
+  '<meta property="og:title" content="MoDiff Web">' +
+  '<meta property="og:description" content="Build visual workflows and run AI models in your browser.">' +
+  '<meta property="og:image" content="' + socialImage + '">' +
+  '<meta name="twitter:card" content="summary_large_image">' +
+  '<meta name="twitter:image" content="' + socialImage + '">'
+
+// Static Spaces adds these two blocks inside <head>. Use a one-byte mapping
+// to preserve every other byte, including malformed UTF-8 and line endings.
+function reviewedSpaceHtml(bytes, file) {
+  const raw = bytes.toString('latin1')
+  const start = raw.indexOf('<head>')
+  const end = raw.indexOf('</head>')
+  if (start < 0 || end <= start) return false
+  const afterHead = start + '<head>'.length
+  const creator = /^<script>window\.huggingface=\{variables:\{"SPACE_CREATOR_USER_ID":"[0-9a-f]{24}"\}\};<\/script>/
+    .exec(raw.slice(afterHead, end))
+  if (!creator || !raw.slice(afterHead, end).endsWith(socialTags)) return false
+  const original = Buffer.concat([
+    bytes.subarray(0, afterHead),
+    bytes.subarray(afterHead + creator[0].length, end - socialTags.length),
+    bytes.subarray(end),
+  ])
+  return original.length === file.bytes && digest(original) === file.sha256
+}
+
+function signedSpaceAsset(file, next) {
+  if (!space || !(file.part || /\.(?:bin|wasm|png|webp)$/.test(file.path))) return false
+  if (next.protocol !== 'https:' || next.port || !/^(?:[a-z0-9-]+\.)+cdn\.hf\.co$/.test(next.hostname) ||
+      next.pathname === '/') return false
+  const query = next.searchParams
+  return Boolean(
+    (query.get('Signature') && query.get('Key-Pair-Id') && (query.get('Expires') || query.get('Policy'))) ||
+    (/^[a-f0-9]{64}$/.test(query.get('X-Amz-Signature') || '') && query.get('X-Amz-Credential') && query.get('X-Amz-Expires'))
+  )
+}
+
+async function fetchBytes(path, aliases, file) {
   for (let attempt = 0; attempt < 3; attempt++) {
     if (attempt) {
       report.retries++
@@ -45,10 +87,15 @@ async function fetchBytes(path, aliases, limit) {
         }
         if (redirects.has(status)) {
           await response.body?.cancel()
-          const next = URL.parse(headers.get('location') || '', url)
-          if (!next || next.username || next.password || next.origin !== origin || next.search || next.hash ||
-              !aliases.includes(next.pathname) || depth === 2)
+          const location = headers.get('location')
+          const next = location && URL.parse(location, url)
+          if (!next || next.username || next.password || next.hash || depth === 2 || url.origin !== origin)
             return issue(path, 'Unexpected redirect', { status })
+          if (next.origin === origin) {
+            if (next.search || !aliases.includes(next.pathname)) return issue(path, 'Unexpected redirect', { status })
+          } else if (signedSpaceAsset(file, next)) {
+            report.cdnRedirects++
+          } else return issue(path, 'Unexpected redirect', { status })
           report.redirects++
           url = next
           continue
@@ -62,7 +109,7 @@ async function fetchBytes(path, aliases, limit) {
         let count = 0
         for await (const chunk of response.body) {
           count += chunk.length
-          if (count > limit) return issue(path, 'Oversized response')
+          if (count > file.bytes + 256 * 1024) return issue(path, 'Oversized response')
           chunks.push(chunk)
         }
         return { headers, bytes: Buffer.concat(chunks) }
@@ -88,7 +135,9 @@ function checkHeaders(path, file, headers) {
     if (!['text/javascript', 'application/javascript', 'application/x-javascript'].includes(type))
       issue(path, 'Invalid JavaScript MIME type')
   } else if (['text/html', 'text/css', 'application/wasm', 'application/json'].includes(file.type)) {
-    if (file.type !== type) issue(path, 'Expected ' + file.type)
+    // The Space's LFS copy is checked by hash. Inference uses verified pieces.
+    const binaryWasm = space && file.type === 'application/wasm' && type === 'application/octet-stream'
+    if (file.type !== type && !binaryWasm) issue(path, 'Expected ' + file.type)
   } else if (type === 'text/html') issue(path, 'Received HTML for an asset')
   if (file.part && !space) {
     if (type !== 'application/octet-stream') issue(path, 'Incorrect WASM part MIME type')
@@ -102,12 +151,13 @@ async function run() {
   if (!/^[a-f0-9]{64}$/.test(release.build)) throw Error()
   report.build = release.build
   const jobs = []
-  const runtime = release.files.find((file) => file.type === 'application/wasm')
+  const files = space && release.spaceFiles !== undefined ? release.spaceFiles : release.files
+  const runtime = files.find((file) => file.type === 'application/wasm')
   const prefix = runtime.path + '.part/'
-  const parts = release.files.filter((file) => file.part)
+  const parts = files.filter((file) => file.part)
   const downloaded = new Map()
   const sample = /^(?:assets\/|studio\/(?:offline\.|assets\/index\.|\w+\.bin$)|notices\.txt$|robots\.txt$)/
-  for (const file of release.files) {
+  for (const file of files) {
     if (!/^[\w.-]+(?:\/[\w.-]+)*$/.test(file.path) || file.path.includes('..') ||
         !Number.isSafeInteger(file.bytes) || file.bytes < 1 || file.bytes > 20_000_000) throw Error()
     if (!option && file.type !== 'text/html' && !sample.test(file.path)) continue
@@ -120,7 +170,7 @@ async function run() {
     } else if (path === '/404.html') aliases.push('/404')
     for (const route of path === '/404.html' ? [path] : aliases) {
       jobs.push(async () => {
-        const result = await fetchBytes(route, aliases, file.bytes + 256 * 1024)
+        const result = await fetchBytes(route, aliases, file)
         if (!result) return
         report.checked++
         const { headers, bytes } = result
@@ -129,6 +179,10 @@ async function run() {
         if (hash !== file.sha256 || bytes.length !== file.bytes) {
           const details = { bytes: bytes.length, sha256: hash }
           if (space && file.type === 'text/html') {
+            if (reviewedSpaceHtml(bytes, file)) {
+              report.reviewedHtml++
+              return
+            }
             const local = readFileSync('output/production/space/' + file.path)
             let start = 0
             while (start < local.length && local[start] === bytes[start]) start++

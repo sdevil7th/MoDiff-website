@@ -63,6 +63,9 @@ export async function pngFile(picture: Picture): Promise<Blob> {
 
 async function convertToPng(url: URL): Promise<Blob> {
   const img = new Image()
+  // On Static Spaces the full-size image may redirect to the Hub CDN.
+  // Anonymous CORS keeps the resulting canvas readable for PNG export.
+  img.crossOrigin = 'anonymous'
   img.src = url.href
   await img.decode()
   if (!(img.naturalWidth && img.naturalHeight) || img.naturalWidth * img.naturalHeight > 16777216)

@@ -127,10 +127,9 @@ const posters = await preparePosters(root, write)
 const transport = readFileSync(resolve(assets, 'offline.js'), 'utf8')
 const marker = /\/\* local thumbnails \*\/\s*\{\}/
 if (!marker.test(transport)) throw new Error('Missing Studio thumbnail placeholder')
-write(
-  'offline.js',
-  transport.replace(marker, () => JSON.stringify(posters)),
-)
+const catalogMarker = /\/\* catalog integrity \*\/\s*\{\}/
+if (!catalogMarker.test(transport)) throw new Error('Missing Studio catalog placeholder')
+const integrity = {}
 write('offline.css', readFileSync(resolve(assets, 'offline.css')))
 const locks = JSON.parse(readFileSync(resolve(assets, 'snapshot.json'), 'utf8'))
 if (locks.revision !== revision) throw new Error('Catalog does not match the installed interface')
@@ -140,8 +139,14 @@ for (const name of ['nodes', 'catalog', 'tasks', 'operations', 'gallery']) {
   })
   if (createHash('sha256').update(raw).digest('hex') !== locks.hashes[name])
     throw new Error('Invalid catalog ' + name)
-  write(name + '.bin', gzipSync(normalizeSnapshot(name,raw), { level: 8 }))
+  const compressed = gzipSync(normalizeSnapshot(name, raw), { level: 8 })
+  integrity[name] = { bytes: compressed.length, sha256: createHash('sha256').update(compressed).digest('hex') }
+  write(name + '.bin', compressed)
 }
+write(
+  'offline.js',
+  transport.replace(marker, () => JSON.stringify(posters)).replace(catalogMarker, () => JSON.stringify(integrity)),
+)
 // The public directory is served verbatim. Never publish unrelated or stale files.
 for (const directory of ['', 'assets/', 'licenses/', 'posters/']) {
   for (const entry of readdirSync(resolve(out, directory), { withFileTypes: true })) {

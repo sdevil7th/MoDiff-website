@@ -109,29 +109,41 @@ function netlifyConfig(files) {
   ].join('\n')).join('\n')
 }
 
+// Static Spaces redirect large images and Studio catalogs to the HF file CDN.
+// Only the Space's CSP meta tag changes. The audited application code and the
+// Netlify release retain their original bytes.
+function spaceHtml(data, studio) {
+  const html = data.toString()
+  const meta = /<meta http-equiv="Content-Security-Policy" content="([^"]+)">/.exec(html)
+  const policy = (studio ? studioHeaders : pageHeaders)[csp].replace("; frame-ancestors 'self'", '')
+  assert(meta && (html.indexOf('<script') < 0 || meta.index < html.indexOf('<script')), 'Missing early policy')
+  // Studio's default-src 'none' also denies objects in the older editor shell.
+  assert(meta[1] === policy || (studio && meta[1] === policy.replace("; object-src 'none'", '')), 'Unexpected policy')
+  let next = meta[1].replace("img-src 'self'", "img-src 'self' https://*.cdn.hf.co")
+  if (studio) next = next.replace("connect-src 'self';", "connect-src 'self' https://*.cdn.hf.co;")
+  return Buffer.from(html.replace(meta[0], meta[0].replace(meta[1], next)))
+}
+
 function contents(manifest) {
   const payload = new Map()
   const files = []
+  const spaceFiles = []
   function add(file, bytes) {
     files.push(file)
     payload.set('netlify/' + file.path, bytes)
+    if (file.type === 'text/html') {
+      bytes = spaceHtml(bytes, file.path === 'studio/index.html')
+      spaceFiles.push({ ...file, bytes: bytes.length, sha256: digest(bytes) })
+    } else spaceFiles.push(file)
     payload.set('space/' + file.path, bytes)
   }
   for (const file of manifest.files) {
-    // _headers is a host directive, never a web asset. Keep every app byte unchanged.
+    // _headers is a host directive, never a web asset.
     if (file.path === '_headers') continue
     const type = file.path === 'studio/LICENSE' ? 'text/plain' : mime[extname(file.path)]
     assert(type, 'Unknown public MIME type')
     const data = readFileSync(join('dist', file.path))
     assert.equal(digest(data), file.sha256, 'Release changed during packaging')
-    if (file.path === 'studio/index.html') {
-      const html = data.toString()
-      const meta = /<meta http-equiv="Content-Security-Policy" content="([^"]+)">/.exec(html)
-      const policy = studioHeaders[csp].replace("; frame-ancestors 'self'", '')
-      // With default-src 'none', the older shell's implicit object-src also denies all.
-      assert(meta && meta.index < html.indexOf('<script'), 'Missing early Studio policy')
-      assert([policy, policy.replace("; object-src 'none'", '')].includes(meta[1]), 'Unexpected Studio policy')
-    }
     add({ ...file, type }, data)
     if (type !== 'application/wasm') continue
     assert.equal(file.sha256, '06ba057753da3847e4c24f02d91ab133455b0817c69a44993a9a53a2146df9e3')
@@ -163,7 +175,7 @@ function contents(manifest) {
       sha256: digest(info),
     }, info)
   }
-  const details = { build: manifest.build, files }
+  const details = { build: manifest.build, files, spaceFiles }
   payload.set('netlify/_headers', Buffer.from(netlifyConfig(files)))
   payload.set('space/README.md', Buffer.from(readme))
   // Loopback QA tools are siblings of the two deployable trees.

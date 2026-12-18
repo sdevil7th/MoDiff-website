@@ -30,6 +30,7 @@ jobs:
       - run: node tests/public-package.mjs --release output/production
       - run: node tests/hub-browser.mjs
       - run: node tests/space-frame.mjs
+      - run: node tests/space-cdn.mjs
       - run: node tests/wasm-runtime-browser.mjs
       - run: node tests/dev-smoke.mjs
         env:

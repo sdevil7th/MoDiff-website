@@ -33,7 +33,7 @@ function setup(t, serve, manifest = () => Response.json(Array.from({length: coun
   const calls = []
   const progress = []
   t.mock.method(globalThis, 'fetch', async (path, options) => {
-    if (path.endsWith('/manifest.json')) return manifest()
+    if (path.endsWith('/manifest.json')) return manifest(options)
     const index = Number(path.split('/').at(-1))
     calls.push({ path, index, options })
     return serve(index, calls.length, options.signal) ?? reply(piece(index), index + '/' + count)
@@ -156,4 +156,81 @@ test('invalid static manifests cannot trigger part requests', async (t) => {
   const { calls, run } = setup(t, () => {}, () => Response.json(invalid.shift()))
   while (invalid.length) await assert.rejects(run(), /verification/)
   assert.equal(calls.length, 0)
+})
+
+const space = 'https://sourav-das-modiff.static.hf.space'
+const cdn = 'https://us.aws.cdn.hf.co/runtime?signature=private'
+const redirect = (response, url = cdn) =>
+  Object.defineProperties(response, { redirected: { value: true }, url: { value: url } })
+
+test('only numbered Space pieces use anonymous CORS and verified CDN redirects', async (t) => {
+  const manifests = []
+  const { calls, run } = setup(
+    t,
+    (i) => redirect(new Response(piece(i))),
+    (options) => {
+      manifests.push(options)
+      return Response.json(Array.from({ length: count }, (_, i) => digest(piece(i))))
+    },
+  )
+  for (const origin of [space, 'http://127.0.0.1:4963']) {
+    globalThis.location.origin = origin
+    assert.deepEqual(Buffer.from(await run(new URL(url.pathname, origin))), binary)
+    const options = manifests.at(-1)
+    assert.equal(options.mode, 'same-origin')
+    assert.equal(options.redirect, 'error')
+    assert.equal(options.credentials, 'omit')
+    for (const { path, index, options } of calls.splice(0)) {
+      assert.equal(path, origin + url.pathname + '.part/' + index)
+      assert.equal(options.mode, 'cors')
+      assert.equal(options.redirect, 'follow')
+      assert.equal(options.credentials, 'omit')
+      assert.equal(options.referrerPolicy, 'no-referrer')
+      assert.equal(options.cache, 'no-store')
+      assert.equal(options.headers, undefined)
+    }
+  }
+})
+
+test('Space manifest redirects, untrusted final URLs and non-Space redirects fail without leaking URLs', async (t) => {
+  let target = cdn
+  let redirectManifest = true
+  const { calls, run } = setup(
+    t,
+    (i) => redirect(new Response(piece(i)), target),
+    () => {
+      const response = Response.json(Array.from({ length: count }, (_, i) => digest(piece(i))))
+      return redirectManifest ? redirect(response) : response
+    },
+  )
+  const rejected = () =>
+    assert.rejects(run(new URL(url.pathname, location.origin)),
+      (e) => e instanceof AssistError && /verification/.test(e.message) && !/https|private/.test(e.message))
+  globalThis.location.origin = space
+  await rejected()
+  assert.equal(calls.length, 0)
+  redirectManifest = false
+  for (const dest of [
+    '', 'private', 'http://us.aws.cdn.hf.co', 'https://cdn.hf.co', 'https://us.aws.hf.co',
+    'https://evilcdn.hf.co', 'https://us.cdn.hf.co.invalid', 'https://user:pass@us.cdn.hf.co',
+    'https://us.cdn.hf.co:443', 'https://us.cdn.hf.co:8080',
+  ]) {
+    target = dest + '/runtime?signature=private'
+    await rejected()
+  }
+  target = cdn
+  for (const origin of [url.origin, 'http://127.0.0.1:4962']) {
+    globalThis.location.origin = origin
+    await rejected()
+    assert.equal(calls.at(-1).options.mode, 'same-origin')
+    assert.equal(calls.at(-1).options.redirect, 'error')
+  }
+})
+
+test('a Space redirect cannot bypass the piece hash or 256 KiB limit', async (t) => {
+  const { calls, run } = setup(t, (_, attempt) =>
+    redirect(new Response(attempt === 1 ? Buffer.alloc(size) : Buffer.alloc(size + 1))))
+  globalThis.location.origin = space
+  await assert.rejects(run(new URL(url.pathname, space)), /verification/)
+  assert.deepEqual(calls.map(({ index }) => index), [0, 0])
 })

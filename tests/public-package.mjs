@@ -26,6 +26,25 @@ const identity = (bytes) => createHash('sha256').update(bytes).digest('hex')
 const runtime = manifest.files.find((item) => item.path.endsWith('.wasm'))
 const prefix = '/' + runtime.path + '.part/'
 const assets = manifest.files.filter((item) => item.path !== '_headers')
+const release = JSON.parse(readFileSync(join(root, 'release.json'), 'utf8'))
+assert.deepEqual(release.files.map((f) => f.path), release.spaceFiles.map((f) => f.path))
+for (const [i, file] of release.files.entries()) {
+  const space = release.spaceFiles[i]
+  if (file.type !== 'text/html') {
+    assert.deepEqual(space, file)
+    continue
+  }
+  const original = readFileSync(join('dist', file.path), 'utf8')
+  let expected = original.replace("img-src 'self' data: blob:;", "img-src 'self' https://*.cdn.hf.co data: blob:;")
+  if (file.path === 'studio/index.html') {
+    expected = expected.replace("connect-src 'self';", "connect-src 'self' https://*.cdn.hf.co;")
+  }
+  assert.notEqual(expected, original)
+  assert.equal(readFileSync(join(root, 'netlify', file.path), 'utf8'), original)
+  assert.equal(readFileSync(join(root, 'space', file.path), 'utf8'), expected)
+  assert.deepEqual(space, { ...file, bytes: Buffer.byteLength(expected), sha256: identity(expected) })
+}
+const spaceAssets = new Map(release.spaceFiles.map((file) => [file.path, file]))
 
 for (const netlify of [true, false]) {
   const server = publicServer(netlify)
@@ -64,7 +83,8 @@ for (const netlify of [true, false]) {
         }
       }
     }
-    for (const file of assets) {
+    for (const asset of assets) {
+      const file = netlify ? asset : spaceAssets.get(asset.path)
       await check('/' + file.path, file)
       await check('/' + file.path, file, 'HEAD')
       if (file.path.endsWith('index.html')) {

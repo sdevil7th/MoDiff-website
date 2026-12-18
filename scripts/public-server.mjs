@@ -34,10 +34,10 @@ function netlifyRules(root) {
   }
 }
 
-function loadFiles(root) {
+function loadFiles(root, entries) {
   assert(lstatSync(root).isDirectory())
   const files = new Map()
-  for (const item of release.files) {
+  for (const item of entries) {
     assert(/^[\w.-]+(?:\/[\w.-]+)*$/.test(item.path) && !item.path.includes('..'))
     const filename = join(root, item.path)
     const stat = lstatSync(filename)
@@ -59,7 +59,7 @@ function loadFiles(root) {
 
 export function publicServer(netlify = false) {
   const root = join(import.meta.dirname, netlify ? 'netlify' : 'space')
-  const files = loadFiles(root)
+  const files = loadFiles(root, netlify ? release.files : release.spaceFiles)
   const rules = netlify ? netlifyRules(root) : () => ({})
   return createServer((request, response) => {
     const path = request.url.split('?', 1)[0]
