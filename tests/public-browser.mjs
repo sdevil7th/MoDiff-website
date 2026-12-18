@@ -29,11 +29,15 @@ try {
   page.setDefaultTimeout(75000)
   let consent = false
   let parts = [], weights = 0, manifests = 0
+  const checks = []
   ctx.on('request', (request) => {
     const u = new URL(request.url())
-    const model = u.hostname === 'huggingface.co' && u.pathname.includes('/resolve/')
-    if (u.origin !== origin && !model) return
-    if (request.headers().authorization) report.errors.push('Unexpected authorization header')
+    // The Hub wrapper can resolve its own Space files, independently of Studio.
+    const model = u.hostname === 'huggingface.co' && u.pathname.includes('/resolve/') && !u.pathname.startsWith('/spaces/')
+    if (u.origin !== origin && !model && !u.hostname.endsWith('.hf.co')) return
+    checks.push(request.allHeaders().then((headers) => {
+      if (headers.authorization) report.errors.push('Unexpected authorization header')
+    }, () => report.errors.push('Could not inspect request headers')))
     if (model && !consent) report.errors.push('Model request before consent')
     if (model && request.method() === 'GET' && u.pathname.endsWith('.onnx')) weights++
     if (u.origin === origin && u.pathname.includes('.wasm.part/')) {
@@ -51,7 +55,10 @@ try {
     const site = await page.goto(url, { waitUntil: 'domcontentloaded' })
     assert.equal(site?.status(), 200)
     assert.equal(new URL(page.url()).origin, new URL(url).origin)
-    const app = target === 'hub' ? page.frameLocator('iframe[src^="' + space + '/"]').first() : page
+    const isSpace = (frame) => frame.parentFrame() === page.mainFrame() && URL.parse(frame.url())?.origin === space
+    const app = target === 'hub'
+      ? page.frames().find(isSpace) ?? await page.waitForEvent('framenavigated', isSpace)
+      : page
     const editor = app.frameLocator('iframe[title="MoDiff workflow editor"]')
     await editor.getByTestId('workflow-task-text_to_image').waitFor()
     assert.equal(await app.locator('meta[name="modiff-version"]').getAttribute('content'), pkg.version)
@@ -115,6 +122,7 @@ try {
     }
     assert.deepEqual(report.runs[0].pixels, report.runs[1].pixels)
   }
+  await Promise.all(checks)
   assert.deepEqual(report.errors, [])
   await writeFile(output + '/record.json', JSON.stringify(report, null, 2))
   console.log(JSON.stringify(report))

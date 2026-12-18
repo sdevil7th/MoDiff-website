@@ -284,7 +284,7 @@ try {
     await button(frame, 'Open saved workflow').click()
     const mine = button(frame, 'My workflows')
     await mine.click()
-    await button(frame, title).click()
+    await frame.getByTestId('my-workflows').getByTitle(title, { exact: true }).click()
     if (await mine.isVisible()) await button(frame, 'Workflow library').click()
   } else {
     if (cpu) await frame.getByPlaceholder('Search workflows and actions').fill(title.toLowerCase())
@@ -512,14 +512,17 @@ try {
       }
       report.sha256 = digest(bytes)
       if (prior) assert.deepEqual(report.result, prior.result, 'Result changed after upgrade')
+      const active = frame.locator('[data-workflow-tab-id][data-selected="true"]')
+      const id = await active.getAttribute('data-workflow-tab-id')
+      assert(id)
+      const verifySaved = () =>
+        page.waitForFunction((id) => JSON.parse(localStorage.getItem('modiff.website.document.' + id))?.intent === 'saved', id)
       await frame.getByTestId('topbar-save-workflow').click()
+      await verifySaved()
       const mine = button(frame, 'My workflows')
       if (!(await mine.isVisible())) await button(frame, 'Workflow library').click()
       await mine.click()
-      await frame
-        .getByRole('button', { name: new RegExp('^' + title, 'i') })
-        .first()
-        .waitFor()
+      await frame.getByTestId('saved-workflow-' + id).getByTitle(title, { exact: true }).waitFor()
       await button(frame, 'Workflow library').click()
       if (dev) report.saved = true
       await page.reload()
@@ -534,6 +537,7 @@ try {
       }
       if (dev) report.restored = true
       await inventory(true)
+      await verifySaved()
       if (dev) report.listedAfter = true
       await snap('restored')
       console.log('Studio preview and saved workflow verified', report.elapsedMs)

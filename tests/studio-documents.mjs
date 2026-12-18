@@ -1,5 +1,5 @@
-// Exercise My workflows entirely through the production UI. A duplicate opens
-// as a new draft and needs its own Save. No model or desktop service required.
+// Exercise My workflows in the production UI and simulate a late autosave
+// through its local transport. No model or desktop service required.
 import assert from 'node:assert/strict'
 import { chromium } from 'playwright'
 import { preview } from 'vite'
@@ -101,6 +101,36 @@ try {
   assert.equal(await saved.locator('[data-testid^="saved-workflow-"]').count(), 1)
   assert.equal(await actions(original).count(), 0)
   assert.equal(await actions('Text to image').count(), 0)
+  // Simulate a queued autosave arriving after an explicit Save, without
+  // depending on browser shutdown timing or the current tab's session state.
+  const result = await frame.locator('body').evaluate(async () => {
+    const request = window.modiffLocalTransport.fetch
+    const path = '/workflows/late-autosave'
+    const put = async (intent, title) => {
+      const response = await request(path, {
+        method: 'PUT',
+        body: JSON.stringify({ title, intent, snapshot: { nodes: [], edges: [], title } }),
+      })
+      return response.json()
+    }
+    const draft = await put('draft', 'Draft')
+    const saved = await put('saved', 'Saved')
+    const late = await put('draft', 'Updated')
+    const listed = (await (await request('/workflows')).json()).workflows.find((w) => w.id === saved.id)
+    const read = await (await request(path)).json()
+    const invalid = await request(path, {
+      method: 'PUT',
+      body: JSON.stringify({ intent: 'other', snapshot: { nodes: [], edges: [] } }),
+    })
+    return [draft.intent, saved.intent, late.intent, listed.intent, read.intent, read.snapshot.title, read.revision, invalid.status]
+  })
+  assert.deepEqual(result, ['draft', 'saved', 'saved', 'saved', 'saved', 'Updated', 3, 400])
+  const fresh = await context.newPage()
+  await fresh.goto(origin + '/app/')
+  const studio = fresh.frameLocator('iframe')
+  await studio.getByRole('button', { name: 'Open saved workflow', exact: true }).click()
+  await studio.getByRole('button', { name: 'My workflows', exact: true }).click()
+  await studio.getByTestId('saved-workflow-late-autosave').getByTitle('Updated', { exact: true }).waitFor()
   assert.deepEqual(errors, [])
   console.log(JSON.stringify({ build: buildId(), documents: 'passed', reloads: 2, downloads: 0 }))
 } finally {

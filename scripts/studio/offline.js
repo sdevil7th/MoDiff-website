@@ -135,12 +135,15 @@
       return reply({ error: false })
     }
     if (method === 'PUT' && Array.isArray(body?.snapshot?.nodes) && Array.isArray(body?.snapshot?.edges)) {
-      const { snapshot, title, intent, source, sourceLabel, createdAt } = body
+      const { snapshot, title, intent = 'saved', source, sourceLabel, createdAt } = body
+      if (intent !== 'draft' && intent !== 'saved') return unavailable('Workflow intent must be draft or saved.', 400)
       const item = {
         id,
         snapshot,
         title,
-        intent,
+        // Match desktop Save. A queued autosave can update the snapshot but
+        // cannot return a saved workflow (including a legacy one) to drafts.
+        intent: current && current.intent !== 'draft' ? 'saved' : intent,
         source,
         sourceLabel,
         createdAt,

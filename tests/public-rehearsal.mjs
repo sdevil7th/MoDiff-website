@@ -7,7 +7,8 @@ import { buildId } from './browser-options.mjs'
 import { readFileSync } from 'node:fs'
 
 const flags = process.argv.slice(2)
-assert(flags.includes('--live') && flags.every((flag) => ['--live', '--image'].includes(flag)))
+assert(flags.includes('--live') && flags.every((flag) => ['--live', '--image', '--cached-image'].includes(flag)))
+assert(!(flags.includes('--image') && flags.includes('--cached-image')))
 const linux = process.platform === 'linux'
 assert(linux || ['win32', 'darwin'].includes(process.platform))
 const build = buildId()
@@ -37,6 +38,8 @@ async function gpu() {
   const available = await run('device-check', netlify, ...(linux ? [] : ['--compute']))
   if (linux) await run('choose-run-live', netlify, '--live', '--task=blocked')
   else if (available && flags.includes('--image')) await twice(netlify, 'generate')
+  else if (available && flags.includes('--cached-image'))
+    await run('choose-run-live', netlify, '--live', '--task=generate', '--cached')
   for (const task of ['wan', 'ace'])
     await run('media-live', space, '--live', '--task=' + task, linux ? '--blocked' : '--review-only')
 }
