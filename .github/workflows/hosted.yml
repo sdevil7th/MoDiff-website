@@ -1,0 +1,61 @@
+name: Protected Linux browser checks
+on:
+  workflow_dispatch:
+    inputs:
+      manifest:
+        description: Audited invite manifest as gzip and base64url
+        required: true
+        type: string
+      test_revocation:
+        description: Require an operator to revoke the QA ID during the final check
+        type: boolean
+        default: false
+permissions:
+  contents: read
+jobs:
+  hosted:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24.12.0'
+          cache: npm
+      - run: npm ci --ignore-scripts
+      - name: Verify protected release, Studio and throttled delivery
+        shell: bash
+        env:
+          MODIFF_RELEASE_MANIFEST: ${{ inputs.manifest }}
+          MODIFF_QA: ${{ secrets.MODIFF_LINUX_BETA_QA }}
+          MODIFF_EDITION: invite
+        run: |
+          set -euo pipefail
+          session="${MODIFF_QA:?Temporary test account required}"
+          unset MODIFF_QA
+          run_private() { printf '%s' "$session" | node "$@"; }
+          run_private tests/netlify-stage.mjs --private
+          unset MODIFF_RELEASE_MANIFEST
+          run_private tests/netlify-check.mjs --auth --alias=https://modiff-web-beta.netlify.app
+          run_private tests/private-frame.mjs --private
+          run_private tests/invite.mjs --private
+          run_private tests/netlify-runtime-live.mjs --private --slow
+          run_private tests/choose-run-live.mjs --private --live --task=depth --drop-runtime-part
+          run_private tests/choose-run-live.mjs --private --live --task=depth --cached
+          run_private tests/choose-run-live.mjs --private --live --task=caption
+          run_private tests/choose-run-live.mjs --private --live --task=caption --cached --drop-runtime-part
+          unset session
+      - name: Revoke the disposable tester now
+        if: inputs.test_revocation
+        shell: bash
+        env:
+          MODIFF_QA: ${{ secrets.MODIFF_LINUX_BETA_QA }}
+        run: |
+          set -euo pipefail
+          session="${MODIFF_QA:?Temporary test account required}"
+          unset MODIFF_QA
+          printf '%s' "$session" | node tests/netlify-runtime-live.mjs --private --revoke
+          printf '%s' "$session" | node tests/netlify-runtime-live.mjs --private --denied

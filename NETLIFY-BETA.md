@@ -123,3 +123,25 @@ output and the exported files, saved workflows, cache reuse and cross-origin
 request boundaries separately. Remove only the disposable models through
 the Models screen. Browser caches are scoped to a site and a profile.
 Models saved on loopback or a previous hostname remain separate.
+
+## Disposable Linux runner
+
+The [hosted Linux check](.github/workflows/hosted.yml) runs only by manual
+dispatch on the private repository's main branch. Use a fresh temporary
+tester with at most 30 minutes of access. Supply its single JSON object
+through the GitHub Actions secret `MODIFF_LINUX_BETA_QA`. Keep the operator
+login and Netlify account credentials on the operator's machine.
+
+The only required dispatch input is the compressed release manifest.
+Generate it from the reviewed local manifest with the following command.
+
+```sh
+node --input-type=module -e "import { gzipSync } from 'node:zlib'; import { readFileSync } from 'node:fs'; console.log(gzipSync(readFileSync('output/beta-candidate.json')).toString('base64url'))"
+```
+
+The runner verifies the hosted files against this manifest and uses a
+gallery image for the CPU Studio checks. No QA profile is uploaded. For the
+optional revocation check, wait for the final step to start, allow Chrome
+to open the runtime, then revoke the temporary tester within 90 seconds.
+Always remove the Actions secret and revoke the temporary tester after a run,
+including when the workflow is interrupted.
